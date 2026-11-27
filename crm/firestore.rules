@@ -79,6 +79,43 @@ service cloud.firestore {
       allow delete: if active();
     }
 
+    // ---------- WhatsApp ----------
+    // A ponte (servidor) grava com o Admin SDK e não passa por estas regras.
+
+    match /waNumbers/{id} {
+      allow read: if active();
+      allow create, delete: if gestor();
+      // o gestor muda nome, funil, atendente padrão e pede conectar/desconectar
+      allow update: if gestor()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['label', 'pipelineId', 'stageId', 'defaultOwnerId', 'command', 'updatedAt']);
+    }
+
+    function conv(cid) { return get(/databases/$(database)/documents/conversations/$(cid)).data; }
+    function canSeeConv(cid) { return gestor() || (active() && mine(conv(cid).ownerId)); }
+
+    match /conversations/{cid} {
+      allow read: if gestor() || (active() && mine(resource.data.ownerId));
+      allow update: if (gestor() || (active() && mine(resource.data.ownerId) && mine(request.resource.data.ownerId)))
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['ownerId', 'dealId', 'contactId', 'unread', 'lastMessageAt', 'lastMessageText', 'lastFrom', 'name']);
+
+      match /messages/{mid} {
+        allow read: if canSeeConv(cid);
+        // mensagem escrita no CRM: sai como "pendente" e a ponte envia
+        allow create: if canSeeConv(cid)
+          && request.resource.data.direction == 'out'
+          && request.resource.data.status == 'pendente'
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.conversationId == cid;
+      }
+    }
+
+    match /outbox/{mid} {
+      allow create: if canSeeConv(request.resource.data.conversationId)
+        && request.resource.data.messageId == mid;
+    }
+
     match /tasks/{id} {
       allow read: if gestor() || (active() && resource.data.ownerId == request.auth.uid);
       allow create: if gestor() || (active() && request.resource.data.ownerId == request.auth.uid);

@@ -100,3 +100,26 @@ export function inRange(iso: string | null, [a, b]: [Date, Date]): boolean {
   const t = new Date(iso).getTime();
   return t >= a.getTime() && t < b.getTime();
 }
+
+/**
+ * Normaliza telefone brasileiro para 55 + DDD + número, com o 9 dos celulares.
+ * O WhatsApp às vezes entrega celulares antigos sem o 9 (55 51 8xxx-xxxx).
+ */
+export function phoneKey(raw: string): string {
+  let d = raw.replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = d.replace(/^0+/, '');
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  if (d.startsWith('55') && d.length === 12) {
+    const first = d[4]!;
+    if ('6789'.includes(first)) d = d.slice(0, 4) + '9' + d.slice(4);
+  }
+  return d;
+}
+
+export function formatPhone(key: string): string {
+  const d = key.replace(/\D/g, '');
+  if (d.startsWith('55') && d.length === 13) return `(${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`;
+  if (d.startsWith('55') && d.length === 12) return `(${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`;
+  return d ? '+' + d : '';
+}

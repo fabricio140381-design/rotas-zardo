@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { BarChart3, CheckSquare, Kanban, LogOut, Settings, Users } from 'lucide-react';
-import { clearError, currentUser, logout, MODE, useDb, useSession } from './store';
+import { BarChart3, CheckSquare, Kanban, LogOut, MessageCircle, Settings, Users } from 'lucide-react';
+import { canSeeConversation, clearError, currentUser, logout, MODE, useDb, useSession } from './store';
 import { NavContext, type Nav, type Page } from './nav';
 import { Avatar, ConfirmHost, ToastHost } from './components/ui';
 import { Loading, Login, Pending } from './pages/Login';
 import { FunilPage } from './pages/Funil';
+import { ConversasPage } from './pages/Conversas';
 import { ContatosPage } from './pages/Contatos';
 import { TarefasPage } from './pages/Tarefas';
 import { RelatoriosPage } from './pages/Relatorios';
@@ -19,9 +20,10 @@ export default function App() {
   const db = useDb();
   const session = useSession();
   const user = currentUser(db);
-  const [pageState, setPage] = useState<{ page: Page; userId: string | null }>({ page: 'funil', userId: null });
-  // ao trocar de pessoa volta ao funil; vendedor nunca fica em Configurações
-  const page: Page = pageState.userId !== user?.id || (pageState.page === 'config' && user?.role !== 'gestor') ? 'funil' : pageState.page;
+  const [pageState, setPage] = useState<{ page: Page; userId: string | null }>({ page: 'conversas', userId: null });
+  // ao trocar de pessoa volta às Conversas; vendedor nunca fica em Configurações
+  const page: Page = pageState.userId !== user?.id || (pageState.page === 'config' && user?.role !== 'gestor') ? 'conversas' : pageState.page;
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [dealDialog, setDealDialog] = useState<DealDialog>(null);
   const [contactDialog, setContactDialog] = useState<string | null>(null);
 
@@ -32,8 +34,16 @@ export default function App() {
       openDeal: (id) => setDealDialog({ kind: 'edit', id }),
       newDeal: (opts) => setDealDialog({ kind: 'new', ...opts }),
       openContact: (id) => setContactDialog(id),
+      openConversation: (id) => {
+        setDealDialog(null);
+        setContactDialog(null);
+        setConversationId(id);
+        setPage({ page: 'conversas', userId: user?.id ?? null });
+      },
+      conversationId,
+      setConversationId,
     }),
-    [page, user?.id],
+    [page, user?.id, conversationId],
   );
 
   if (!user) {
@@ -50,7 +60,9 @@ export default function App() {
   const tomorrow = startOfDay(new Date()).getTime() + 86_400_000;
   const dueCount = db.tasks.filter((t) => !t.doneAt && t.ownerId === user.id && new Date(t.dueAt).getTime() < tomorrow).length;
 
+  const unanswered = db.conversations.filter((c) => c.unread > 0 && canSeeConversation(user, c)).length;
   const items: { id: Page; label: string; icon: ReactNode; badge?: number; gestor?: boolean }[] = [
+    { id: 'conversas', label: 'Conversas', icon: <MessageCircle size={18} />, badge: unanswered },
     { id: 'funil', label: 'Funil de vendas', icon: <Kanban size={18} /> },
     { id: 'contatos', label: 'Contatos', icon: <Users size={18} /> },
     { id: 'tarefas', label: 'Tarefas', icon: <CheckSquare size={18} />, badge: dueCount },
@@ -95,6 +107,7 @@ export default function App() {
               </button>
             </div>
           )}
+          {page === 'conversas' && <ConversasPage />}
           {page === 'funil' && <FunilPage />}
           {page === 'contatos' && <ContatosPage />}
           {page === 'tarefas' && <TarefasPage />}

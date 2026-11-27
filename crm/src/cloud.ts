@@ -8,10 +8,15 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  limitToLast,
   onSnapshot,
+  orderBy,
   query,
+  setDoc,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -19,11 +24,17 @@ import {
 } from 'firebase/firestore';
 import { fbAuth, fbDb } from './firebase';
 import { defaultPipelines, emptyDb } from './seed';
-import type { DB, Settings, User } from './types';
+import type { DB, Message, Settings, User } from './types';
 
 /** Coleções do Firestore, com o mesmo nome dos campos de DB. */
 const COLLECTIONS = ['users', 'pipelines', 'stages', 'contacts', 'deals', 'notes', 'tasks', 'events'] as const;
-type CollName = (typeof COLLECTIONS)[number];
+/**
+ * Coleções que a ponte do WhatsApp também altera: são lidas em tempo real,
+ * mas gravadas campo a campo (patchDoc), nunca pelo writeDiff, para não
+ * sobrescrever o que a ponte acabou de gravar.
+ */
+const LIVE_ONLY = ['conversations', 'waNumbers'] as const;
+type CollName = (typeof COLLECTIONS)[number] | (typeof LIVE_ONLY)[number];
 
 interface Handlers {
   onSignedOut: () => void;
@@ -104,11 +115,11 @@ function subscribeData(me: User) {
       ),
     );
   };
-  for (const name of COLLECTIONS) {
-    if (!gestor && name === 'deals') {
-      // vendedor: os próprios negócios + os sem responsável (duas consultas, juntadas aqui)
+  for (const name of [...COLLECTIONS, ...LIVE_ONLY]) {
+    if (!gestor && (name === 'deals' || name === 'conversations')) {
+      // vendedor: os próprios + os sem responsável (duas consultas, juntadas aqui)
       const parts: Record<'meus' | 'semDono', unknown[]> = { meus: [], semDono: [] };
-      const emit = () => h.onCollection('deals', [...parts.meus, ...parts.semDono]);
+      const emit = () => h.onCollection(name, [...parts.meus, ...parts.semDono]);
       const sub = (key: keyof typeof parts, q: ReturnType<typeof query>) =>
         dataUnsubs.push(
           onSnapshot(
@@ -120,8 +131,8 @@ function subscribeData(me: User) {
             (err) => retry(me, err),
           ),
         );
-      sub('meus', query(collection(fs, 'deals'), where('ownerId', '==', me.id)));
-      sub('semDono', query(collection(fs, 'deals'), where('ownerId', '==', null)));
+      sub('meus', query(collection(fs, name), where('ownerId', '==', me.id)));
+      sub('semDono', query(collection(fs, name), where('ownerId', '==', null)));
     } else if (!gestor && name === 'tasks') listen(name, query(collection(fs, 'tasks'), where('ownerId', '==', me.id)));
     else listen(name);
   }
@@ -246,6 +257,38 @@ export async function writeDiff(prev: DB, next: DB) {
     ops.slice(i, i + 450).forEach((op) => op(b));
     await b.commit();
   }
+}
+
+// ---------- WhatsApp ----------
+export function listenMessages(conversationId: string, cb: (m: Message[]) => void, onErr: (msg: string) => void): () => void {
+  const q = query(collection(fbDb(), 'conversations', conversationId, 'messages'), orderBy('at'), limitToLast(300));
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => d.data() as Message)),
+    (err) => onErr(friendly(err)),
+  );
+}
+
+/** Mensagem de saída: a ponte vê o status "pendente" e entrega pelo WhatsApp. */
+export async function createMessage(m: Message) {
+  const fs = fbDb();
+  const b = writeBatch(fs);
+  b.set(doc(fs, 'conversations', m.conversationId, 'messages', m.id), m);
+  // fila que a ponte do WhatsApp observa
+  b.set(doc(fs, 'outbox', m.id), { conversationId: m.conversationId, messageId: m.id, at: m.at });
+  await b.commit();
+}
+
+export async function patchDoc(coll: 'conversations' | 'waNumbers', id: string, patch: Record<string, unknown>) {
+  await updateDoc(doc(fbDb(), coll, id), patch);
+}
+
+export async function setDocument(coll: 'waNumbers', id: string, data: object) {
+  await setDoc(doc(fbDb(), coll, id), data);
+}
+
+export async function removeDoc(coll: 'waNumbers', id: string) {
+  await deleteDoc(doc(fbDb(), coll, id));
 }
 
 function friendly(e: unknown): string {

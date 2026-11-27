@@ -29,6 +29,8 @@ export interface Contact {
   id: string;
   name: string;
   phone: string;
+  /** telefone normalizado (55 + DDD + número) para achar o contato pelo WhatsApp */
+  phoneKey?: string;
   email: string;
   company: string;
   city: string;
@@ -97,9 +99,68 @@ export interface StageEvent {
   at: string;
 }
 
+// ---------- WhatsApp ----------
+export type WaStatus = 'desconectado' | 'aguardando_qr' | 'conectado';
+
+/** Um número de WhatsApp da empresa, conectado por QR Code (Evolution API). */
+export interface WaNumber {
+  id: string;
+  label: string;
+  /** nome da instância na Evolution API */
+  instance: string;
+  phone: string;
+  status: WaStatus;
+  /** QR Code (imagem base64) enquanto aguarda leitura */
+  qr: string | null;
+  /** onde os leads novos deste número entram */
+  pipelineId: string;
+  stageId: string;
+  /** responsável padrão dos leads novos (null = sem dono, todos veem) */
+  defaultOwnerId: string | null;
+  /** pedido do CRM para a ponte: conectar (gerar QR) ou desconectar */
+  command: 'conectar' | 'desconectar' | null;
+  updatedAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  numberId: string;
+  /** telefone do cliente (55 + DDD + número) */
+  phone: string;
+  name: string;
+  contactId: string | null;
+  dealId: string | null;
+  /** atendente responsável (null = sem dono) */
+  ownerId: string | null;
+  lastMessageAt: string;
+  lastMessageText: string;
+  lastFrom: 'cliente' | 'empresa';
+  unread: number;
+}
+
+export type MessageType = 'texto' | 'imagem' | 'audio' | 'video' | 'documento' | 'figurinha' | 'localizacao' | 'contato' | 'outro';
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  direction: 'in' | 'out';
+  type: MessageType;
+  text: string;
+  fileName?: string;
+  at: string;
+  status: 'pendente' | 'enviada' | 'entregue' | 'lida' | 'recebida' | 'erro';
+  error?: string;
+  /** quem enviou pelo CRM (null = enviada pelo celular) */
+  authorId: string | null;
+  /** id da mensagem no WhatsApp */
+  waId?: string;
+}
+
 export interface Settings {
   lossReasons: string[];
   origins: string[];
+  /** respostas rápidas do WhatsApp */
+  quickReplies?: string[];
 }
 
 export interface DB {
@@ -112,6 +173,10 @@ export interface DB {
   notes: Note[];
   tasks: Task[];
   events: StageEvent[];
+  waNumbers: WaNumber[];
+  conversations: Conversation[];
+  /** só no modo local; na nuvem as mensagens são lidas por conversa */
+  messages: Message[];
   settings: Settings;
 }
 

@@ -1,5 +1,5 @@
-import type { Channel, DB, Deal, Stage, StageEvent, Task, Note, Contact, User, Pipeline } from './types';
-import { uid } from './utils';
+import type { Channel, DB, Deal, Stage, StageEvent, Task, Note, Contact, User, Pipeline, WaNumber, Conversation, Message } from './types';
+import { phoneKey, uid } from './utils';
 
 /** Dados de demonstração (fictícios) para experimentar o sistema. */
 export function emptyDb(): DB {
@@ -13,9 +13,19 @@ export function emptyDb(): DB {
     notes: [],
     tasks: [],
     events: [],
+    waNumbers: [],
+    conversations: [],
+    messages: [],
     settings: {
       lossReasons: ['Preço', 'Prazo de entrega', 'Fechou com concorrente', 'Desistiu da obra', 'Sem retorno', 'Fora da área de atendimento'],
       origins: ['WhatsApp', 'Site', 'Instagram', 'Indicação', 'Loja/Showroom', 'Telefone', 'Arquiteto parceiro'],
+      quickReplies: [
+        'Olá! Obrigado por falar com a Zardo Esquadrias. Como posso ajudar?',
+        'Pode me passar as medidas aproximadas dos vãos (largura x altura)?',
+        'Podemos agendar uma visita técnica para medição. Qual o melhor dia e horário?',
+        'Qual o endereço da obra?',
+        'Segue o orçamento. Qualquer dúvida, estou à disposição!',
+      ],
     },
   };
 }
@@ -174,6 +184,52 @@ export function demoDb(): DB {
   db.events = events;
   db.notes = notes;
   db.tasks = tasks;
+  for (const c of contacts) c.phoneKey = phoneKey(c.phone);
+
+  // WhatsApp: dois números conectados (simulados) e algumas conversas
+  const t = new Date().toISOString();
+  const waVendas: WaNumber = { id: uid(), label: 'Vendas', instance: 'zardo-vendas', phone: '5551999990001', status: 'conectado', qr: null, pipelineId: vendas.id, stageId: vStages[0]!.id, defaultOwnerId: null, command: null, updatedAt: t };
+  const waAssist: WaNumber = { id: uid(), label: 'Assistência', instance: 'zardo-assistencia', phone: '5551999990002', status: 'conectado', qr: null, pipelineId: assist.id, stageId: aStages[0]!.id, defaultOwnerId: users[3]!.id, command: null, updatedAt: t };
+  db.waNumbers = [waVendas, waAssist];
+
+  const scripts: { num: WaNumber; lines: [('in' | 'out'), string][]; minutesAgo: number }[] = [
+    { num: waVendas, minutesAgo: 6, lines: [['in', 'Boa tarde! Vi as fotos de vocês no Instagram. Fazem janela de correr em alumínio preto?'], ['in', 'É para uma casa nova em Canoas, umas 8 janelas.']] },
+    { num: waVendas, minutesAgo: 35, lines: [['in', 'Olá, gostaria de um orçamento de porta pivotante.'], ['out', 'Olá! Claro. Qual a medida aproximada do vão?'], ['in', 'Uns 1,20 de largura por 2,60 de altura']] },
+    { num: waVendas, minutesAgo: 180, lines: [['in', 'Vocês atendem em Gramado?'], ['out', 'Atendemos sim! Podemos agendar uma visita técnica para medição. Qual o melhor dia?']] },
+    { num: waAssist, minutesAgo: 50, lines: [['in', 'Bom dia, a janela do quarto está com a vedação soltando.'], ['in', '[foto]']] },
+    { num: waVendas, minutesAgo: 60 * 26, lines: [['in', 'Recebi o orçamento, vou ver com meu marido e te retorno.'], ['out', 'Perfeito! Fico à disposição. Qualquer dúvida é só chamar.']] },
+  ];
+  const convs: Conversation[] = [];
+  const msgs: Message[] = [];
+  scripts.forEach((sc, i) => {
+    const deal = deals.find((d) => d.pipelineId === sc.num.pipelineId && d.status === 'aberto' && !convs.some((c) => c.dealId === d.id) && deals.indexOf(d) >= i * 3)!;
+    const contact = contacts.find((c) => c.id === deal.contactId)!;
+    const conv: Conversation = {
+      id: uid(),
+      numberId: sc.num.id,
+      phone: contact.phoneKey!,
+      name: contact.name,
+      contactId: contact.id,
+      dealId: deal.id,
+      ownerId: deal.ownerId,
+      lastMessageAt: '',
+      lastMessageText: '',
+      lastFrom: 'cliente',
+      unread: 0,
+    };
+    sc.lines.forEach(([dir, text], k) => {
+      const at = new Date(now - (sc.minutesAgo - k * 2) * 60_000).toISOString();
+      const isPhoto = text === '[foto]';
+      msgs.push({ id: uid(), conversationId: conv.id, direction: dir, type: isPhoto ? 'imagem' : 'texto', text: isPhoto ? '' : text, at, status: dir === 'in' ? 'recebida' : 'lida', authorId: dir === 'out' ? deal.ownerId : null });
+      conv.lastMessageAt = at;
+      conv.lastMessageText = isPhoto ? '📷 Imagem' : text;
+      conv.lastFrom = dir === 'in' ? 'cliente' : 'empresa';
+      conv.unread = dir === 'in' ? conv.unread + 1 : 0;
+    });
+    convs.push(conv);
+  });
+  db.conversations = convs;
+  db.messages = msgs;
   return db;
 }
 

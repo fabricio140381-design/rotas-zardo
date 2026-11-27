@@ -16,8 +16,13 @@ npm run dev      # abre em http://localhost:5173
 Para gerar a versão de publicação: `npm run build` (sai em `crm/dist/`, pode ser
 hospedada em qualquer servidor de arquivos estáticos).
 
-## O que tem nesta versão (etapa 1)
+## O que tem nesta versão
 
+- **Conversas (WhatsApp)**: caixa de entrada com vários números conectados por
+  QR Code, filtros *sem resposta* / *aguardando cliente*, tempo de espera,
+  atendente por conversa, respostas rápidas, confirmação de entrega e leitura.
+  Cliente novo vira contato e negócio automaticamente no funil escolhido para
+  o número. Precisa do servidor em `whatsapp-ponte/` (veja o README de lá).
 - **Funil Kanban** com vários funis (Vendas e Assistência Técnica já criados):
   arrastar e soltar entre etapas, total por etapa, busca, filtro por responsável,
   selo de "parado há X dias" e de tarefa atrasada.
@@ -83,8 +88,7 @@ npm run dev:emulador
 
 ## Próximas etapas
 
-1. **WhatsApp**: caixa de entrada de conversas ligada ao negócio (via API
-   oficial do WhatsApp Business ou um provedor), criação automática de lead.
+1. WhatsApp: ver fotos, áudios e documentos dentro do CRM e enviar arquivos.
 2. Importação dos dados atuais (planilha CSV exportada do CRM atual).
 
 ## Estrutura
@@ -98,6 +102,9 @@ src/
   seed.ts         dados de demonstração
   pages/          Funil, Contatos, Tarefas, Relatórios, Configurações, Login
   components/     card do negócio, contato, motivo de perda, componentes base
+  pages/Conversas.tsx  caixa de entrada do WhatsApp
+  whatsapp.ts     regras do lead automático (modo demonstração)
+whatsapp-ponte/   servidor que liga a Evolution API (WhatsApp) ao Firebase
 firestore.rules   regras de segurança do banco
 firebase.json     configuração do Firebase CLI (regras, hosting, emulador)
 ```

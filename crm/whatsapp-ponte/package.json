@@ -1,0 +1,14 @@
+{
+  "name": "zardo-whatsapp-ponte",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Ponte entre a Evolution API (WhatsApp) e o Zardo CRM (Firebase)",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "14.5.1"
+  }
+}

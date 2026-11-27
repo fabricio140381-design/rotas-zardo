@@ -46,7 +46,7 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
   const notes = db.notes.filter((n) => n.dealId === deal.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const tasks = db.tasks.filter((t) => t.dealId === deal.id).sort((a, b) => Number(!!a.doneAt) - Number(!!b.doneAt) || a.dueAt.localeCompare(b.dueAt));
   const events = db.events.filter((e) => e.dealId === deal.id).sort((a, b) => a.at.localeCompare(b.at));
-  const userName = (id: string | null) => db.users.find((u) => u.id === id)?.name ?? '—';
+  const userName = (id: string | null) => (id === 'whatsapp' ? 'WhatsApp (automático)' : db.users.find((u) => u.id === id)?.name ?? '—');
   const canEdit = user.role === 'gestor' || deal.ownerId === user.id || deal.ownerId === null;
 
   const set = (patch: Partial<Deal>) => canEdit && updateDeal(deal.id, patch);
@@ -194,6 +194,14 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
             </label>
           </div>
 
+          {db.conversations
+            .filter((c) => c.dealId === deal.id)
+            .map((c) => (
+              <button key={c.id} className="btn" style={{ justifyContent: 'flex-start' }} onClick={() => nav.openConversation(c.id)}>
+                <MessageCircle size={15} color="#16a34a" /> Conversa no WhatsApp ({db.waNumbers.find((n) => n.id === c.numberId)?.label}) · {c.lastMessageText.slice(0, 50)}
+                {c.unread > 0 && <span className="unread" style={{ marginLeft: 'auto' }}>{c.unread}</span>}
+              </button>
+            ))}
           {contact && (
             <div className="card card-pad row" style={{ background: 'var(--panel-2)', boxShadow: 'none' }}>
               <Avatar name={contact.name} />

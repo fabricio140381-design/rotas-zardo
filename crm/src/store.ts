@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from 'react';
-import type { Contact, DB, Deal, Note, Pipeline, Stage, StageKind, Task, User } from './types';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { Contact, Conversation, DB, Deal, Message, Note, Pipeline, Stage, StageKind, Task, User, WaNumber } from './types';
 import { demoDb, emptyDb } from './seed';
-import { nowIso, uid } from './utils';
+import { nowIso, phoneKey, uid } from './utils';
+import { applyInbound, previewText, type Inbound } from './whatsapp';
 import { cloudEnabled } from './firebase';
 import * as cloud from './cloud';
 
@@ -26,7 +27,8 @@ function load(): DB {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
-      if (parsed && parsed.version === 1) return parsed;
+      // bancos salvos antes do WhatsApp não têm estas listas
+      if (parsed && parsed.version === 1) return { ...parsed, waNumbers: parsed.waNumbers ?? [], conversations: parsed.conversations ?? [], messages: parsed.messages ?? [] };
     }
   } catch {
     /* sem storage disponível: segue com dados de demonstração em memória */
@@ -253,6 +255,7 @@ export function moveDeal(id: string, toStageId: string, byUserId: string, lossRe
 }
 
 export function deleteDeal(id: string) {
+  for (const c of db.conversations) if (c.dealId === id) patchConversation(c.id, { dealId: null });
   commit({
     ...db,
     deals: db.deals.filter((d) => d.id !== id),
@@ -302,6 +305,7 @@ export function saveContact(c: Partial<Contact> & { name: string }): Contact {
     const existing = db.contacts.find((x) => x.id === c.id);
     if (existing) {
       const next = { ...existing, ...c } as Contact;
+      next.phoneKey = phoneKey(next.phone);
       commit({ ...db, contacts: db.contacts.map((x) => (x.id === c.id ? next : x)) });
       return next;
     }
@@ -310,6 +314,7 @@ export function saveContact(c: Partial<Contact> & { name: string }): Contact {
     id: uid(),
     name: c.name,
     phone: c.phone ?? '',
+    phoneKey: phoneKey(c.phone ?? ''),
     email: c.email ?? '',
     company: c.company ?? '',
     city: c.city ?? '',
@@ -321,6 +326,7 @@ export function saveContact(c: Partial<Contact> & { name: string }): Contact {
 }
 
 export function deleteContact(id: string) {
+  for (const c of db.conversations) if (c.contactId === id) patchConversation(c.id, { contactId: null });
   commit({
     ...db,
     contacts: db.contacts.filter((c) => c.id !== id),
@@ -435,6 +441,11 @@ export function importJson(text: string): string | null {
       commit({
         ...parsed,
         users: db.users,
+        contacts: parsed.contacts.map((c) => ({ ...c, phoneKey: phoneKey(c.phone) })),
+        // números e conversas do WhatsApp não vêm do modo local
+        waNumbers: db.waNumbers,
+        conversations: db.conversations,
+        messages: [],
         deals: parsed.deals.map((d) => ({ ...d, ownerId: remap(d.ownerId) })),
         tasks: parsed.tasks.map((t) => ({ ...t, ownerId: remap(t.ownerId) ?? me })),
         notes: parsed.notes.map((n) => ({ ...n, authorId: remap(n.authorId) ?? me })),
@@ -453,3 +464,167 @@ export function resetDemo() {
   commit(demoDb());
   logout();
 }
+
+// ---------- WhatsApp ----------
+export function canSeeConversation(user: User, c: Conversation): boolean {
+  return user.role === 'gestor' || c.ownerId === user.id || c.ownerId === null;
+}
+
+/** Mensagens de uma conversa (na nuvem, lidas sob demanda e em tempo real). */
+export function useMessages(conversationId: string | null): Message[] {
+  const d = useDb();
+  const [cloudMsgs, setCloudMsgs] = useState<Message[]>([]);
+  useEffect(() => {
+    if (MODE !== 'nuvem' || !conversationId) return;
+    setCloudMsgs([]);
+    return cloud.listenMessages(conversationId, setCloudMsgs, (msg) => setSession({ error: msg }));
+  }, [conversationId]);
+  if (!conversationId) return [];
+  if (MODE === 'nuvem') return cloudMsgs;
+  return d.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function patchConversation(id: string, patch: Partial<Conversation>) {
+  commit({ ...db, conversations: db.conversations.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
+  if (MODE === 'nuvem') cloud.patchDoc('conversations', id, patch).catch(cloudError);
+}
+
+function cloudError(e: unknown) {
+  console.error(e);
+  setSession({ error: 'Não foi possível salvar na nuvem. Verifique a conexão e tente de novo.' });
+}
+
+export function sendMessage(conversationId: string, text: string, userId: string) {
+  const conv = db.conversations.find((c) => c.id === conversationId);
+  if (!conv || !text.trim()) return;
+  const at = nowIso();
+  const msg: Message = {
+    id: uid(),
+    conversationId,
+    direction: 'out',
+    type: 'texto',
+    text: text.trim(),
+    at,
+    // modo local: simula o envio na hora
+    status: MODE === 'nuvem' ? 'pendente' : 'enviada',
+    authorId: userId,
+  };
+  const patch: Partial<Conversation> = { lastMessageAt: at, lastMessageText: msg.text, lastFrom: 'empresa', unread: 0 };
+  if (MODE === 'nuvem') {
+    cloud.createMessage(msg).catch(cloudError);
+    patchConversation(conversationId, patch);
+  } else {
+    commit({ ...db, messages: [...db.messages, msg], conversations: db.conversations.map((c) => (c.id === conversationId ? { ...c, ...patch } : c)) });
+  }
+}
+
+export function markConversationRead(id: string) {
+  const conv = db.conversations.find((c) => c.id === id);
+  if (conv && conv.unread > 0) patchConversation(id, { unread: 0 });
+}
+
+/** Define o atendente; se o negócio ligado estiver sem dono, ele também passa a ser dessa pessoa. */
+export function assignConversation(id: string, ownerId: string | null) {
+  const conv = db.conversations.find((c) => c.id === id);
+  if (!conv) return;
+  patchConversation(id, { ownerId });
+  const deal = conv.dealId ? db.deals.find((d) => d.id === conv.dealId) : undefined;
+  if (deal && deal.ownerId === null && ownerId) updateDeal(deal.id, { ownerId });
+}
+
+export function linkConversationDeal(id: string, dealId: string | null) {
+  const deal = dealId ? db.deals.find((d) => d.id === dealId) : undefined;
+  patchConversation(id, { dealId, ...(deal?.contactId ? { contactId: deal.contactId } : {}) });
+}
+
+/** Cria contato (se faltar) e negócio a partir da conversa. */
+export function createDealFromConversation(id: string, byUserId: string): string | null {
+  const conv = db.conversations.find((c) => c.id === id);
+  const num = conv && db.waNumbers.find((n) => n.id === conv.numberId);
+  if (!conv || !num) return null;
+  let contactId = conv.contactId;
+  if (!contactId) contactId = saveContact({ name: conv.name, phone: conv.phone }).id;
+  const deal = createDeal(
+    { title: conv.name, pipelineId: num.pipelineId, stageId: num.stageId, contactId, ownerId: conv.ownerId ?? byUserId, origin: 'WhatsApp', channel: 'organico' },
+    byUserId,
+  );
+  patchConversation(id, { dealId: deal.id, contactId, ownerId: conv.ownerId ?? byUserId });
+  return deal.id;
+}
+
+// números de WhatsApp (configuração do gestor)
+function patchWaNumber(id: string, patch: Partial<WaNumber>) {
+  const full = { ...patch, updatedAt: nowIso() };
+  commit({ ...db, waNumbers: db.waNumbers.map((n) => (n.id === id ? { ...n, ...full } : n)) });
+  if (MODE === 'nuvem') cloud.patchDoc('waNumbers', id, full).catch(cloudError);
+}
+
+export function addWaNumber(label: string, pipelineId: string, stageId: string, defaultOwnerId: string | null): WaNumber {
+  const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'numero';
+  const n: WaNumber = {
+    id: uid(),
+    label,
+    instance: `zardo-${slug}-${uid().slice(0, 4)}`,
+    phone: '',
+    status: 'desconectado',
+    qr: null,
+    pipelineId,
+    stageId,
+    defaultOwnerId,
+    command: null,
+    updatedAt: nowIso(),
+  };
+  commit({ ...db, waNumbers: [...db.waNumbers, n] });
+  if (MODE === 'nuvem') cloud.setDocument('waNumbers', n.id, n).catch(cloudError);
+  return n;
+}
+
+export function updateWaNumber(id: string, patch: Partial<Pick<WaNumber, 'label' | 'pipelineId' | 'stageId' | 'defaultOwnerId'>>) {
+  patchWaNumber(id, patch);
+}
+
+export function connectWaNumber(id: string) {
+  if (MODE === 'nuvem') return patchWaNumber(id, { command: 'conectar' });
+  // modo local: simula a leitura do QR Code
+  patchWaNumber(id, { status: 'aguardando_qr', qr: DEMO_QR });
+  setTimeout(() => {
+    const n = db.waNumbers.find((x) => x.id === id);
+    if (n?.status === 'aguardando_qr') patchWaNumber(id, { status: 'conectado', qr: null, phone: n.phone || '55519' + String(Math.floor(10000000 + Math.random() * 89999999)) });
+  }, 6000);
+}
+
+export function disconnectWaNumber(id: string) {
+  if (MODE === 'nuvem') return patchWaNumber(id, { command: 'desconectar' });
+  patchWaNumber(id, { status: 'desconectado', qr: null });
+}
+
+export function deleteWaNumber(id: string): string | null {
+  const n = db.waNumbers.find((x) => x.id === id);
+  if (!n) return null;
+  if (n.status !== 'desconectado') return 'Desconecte o número antes de excluir.';
+  commit({ ...db, waNumbers: db.waNumbers.filter((x) => x.id !== id) });
+  if (MODE === 'nuvem') cloud.removeDoc('waNumbers', id).catch(cloudError);
+  return null;
+}
+
+/** Modo local: simula um cliente mandando mensagem (para demonstração). */
+export function simulateInbound(m: Omit<Inbound, 'at'>) {
+  if (MODE !== 'local') return;
+  const systemUser = db.users.find((u) => u.role === 'gestor')?.id ?? '';
+  commit(applyInbound(db, { ...m, at: nowIso() }, systemUser));
+}
+
+export { previewText };
+
+/** QR Code ilustrativo do modo demonstração (não conecta nada). */
+const DEMO_QR = (() => {
+  let r = 7;
+  const rnd = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const finder = (x: number, y: number) => (x < 8 && y < 8) || (x > 16 && y < 8) || (x < 8 && y > 16);
+  let cells = '';
+  for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) if (!finder(x, y) && rnd() > 0.5) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  const eye = (x: number, y: number) =>
+    `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 29 29" shape-rendering="crispEdges"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><g fill="#0f172a">${cells}${eye(0, 0)}${eye(18, 0)}${eye(0, 18)}</g></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+})();

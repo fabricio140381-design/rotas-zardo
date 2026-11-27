@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Plus, RotateCcw, Smartphone, Trash2, Upload } from 'lucide-react';
 import {
   addPipeline,
   addStage,
@@ -9,8 +9,13 @@ import {
   importJson,
   moveStage,
   renamePipeline,
+  addWaNumber,
+  connectWaNumber,
   currentUser,
+  deleteWaNumber,
+  disconnectWaNumber,
   MODE,
+  updateWaNumber,
   resetDemo,
   saveUser,
   setSettings,
@@ -18,7 +23,8 @@ import {
   updateStage,
   useDb,
 } from '../store';
-import type { Role, StageKind } from '../types';
+import type { Role, StageKind, WaNumber } from '../types';
+import { formatPhone } from '../utils';
 import { confirmDialog, toast } from '../components/ui';
 
 const KIND_LABEL: Record<StageKind, string> = { aberta: 'Em andamento', ganho: 'Fecha como GANHO', perdido: 'Fecha como PERDIDO' };
@@ -30,12 +36,14 @@ export function ConfigPage() {
         <h1>Configurações</h1>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <WhatsApp />
         <Funis />
         <Equipe />
         <div className="charts">
           <ListEditor title="Motivos de perda" field="lossReasons" />
           <ListEditor title="Origens de lead" field="origins" />
         </div>
+        <ListEditor title="Respostas rápidas do WhatsApp" field="quickReplies" />
         <Backup />
       </div>
     </>
@@ -242,10 +250,10 @@ function Equipe() {
   );
 }
 
-function ListEditor({ title, field }: { title: string; field: 'lossReasons' | 'origins' }) {
+function ListEditor({ title, field }: { title: string; field: 'lossReasons' | 'origins' | 'quickReplies' }) {
   const db = useDb();
   const [text, setText] = useState('');
-  const list = db.settings[field];
+  const list = db.settings[field] ?? [];
   return (
     <div className="card card-pad">
       <h3 className="section-title">{title}</h3>
@@ -330,6 +338,137 @@ function Backup() {
         </button>
         )}
       </div>
+    </div>
+  );
+}
+
+const STATUS_LABEL: Record<WaNumber['status'], [string, string]> = {
+  conectado: ['Conectado', 'ok'],
+  aguardando_qr: ['Aguardando leitura do QR Code', 'warn'],
+  desconectado: ['Desconectado', 'bad'],
+};
+
+function WhatsApp() {
+  const db = useDb();
+  const pipelines = [...db.pipelines].sort((a, b) => a.order - b.order);
+  const [label, setLabel] = useState('');
+  return (
+    <div className="card card-pad">
+      <h3 className="section-title">WhatsApp</h3>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Cada número da Zardo é conectado lendo um QR Code com o celular (WhatsApp → Aparelhos conectados → Conectar um aparelho). Mensagens de clientes novos criam o contato e um negócio no funil escolhido.
+        {MODE === 'nuvem' && ' A conexão depende do servidor do WhatsApp (pasta whatsapp-ponte) estar ligado.'}
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))', gap: 12 }}>
+        {db.waNumbers.map((n) => {
+          const [statusText, statusClass] = STATUS_LABEL[n.status];
+          const stages = db.stages.filter((s) => s.pipelineId === n.pipelineId && s.kind === 'aberta').sort((a, b) => a.order - b.order);
+          const busy = n.command !== null;
+          return (
+            <div key={n.id} className="card card-pad" style={{ boxShadow: 'none', background: 'var(--panel-2)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="row">
+                <Smartphone size={18} />
+                <input className="input" style={{ fontWeight: 600 }} defaultValue={n.label} onBlur={(e) => e.target.value.trim() && updateWaNumber(n.id, { label: e.target.value.trim() })} aria-label="Nome do número" />
+                <button
+                  className="icon-btn"
+                  aria-label="Excluir número"
+                  onClick={async () => {
+                    if (!(await confirmDialog(`Excluir o número "${n.label}"? As conversas continuam salvas.`, 'Excluir'))) return;
+                    const err = deleteWaNumber(n.id);
+                    if (err) toast(err);
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <div className="row wrap">
+                <span className={`chip ${statusClass}`}>{statusText}</span>
+                {n.phone && <span className="small muted">{formatPhone(n.phone)}</span>}
+                <span className="spacer" />
+                {n.status === 'desconectado' ? (
+                  <button className="btn primary small" disabled={busy} onClick={() => connectWaNumber(n.id)}>
+                    {busy ? 'Gerando QR Code…' : 'Conectar'}
+                  </button>
+                ) : (
+                  <button className="btn small" disabled={busy} onClick={() => disconnectWaNumber(n.id)}>
+                    {busy && n.command === 'desconectar' ? 'Desconectando…' : 'Desconectar'}
+                  </button>
+                )}
+              </div>
+              {n.status === 'aguardando_qr' && (
+                <div className="row wrap" style={{ alignItems: 'flex-start' }}>
+                  {n.qr ? <img className="qr" src={n.qr} alt="QR Code para conectar o WhatsApp" /> : <div className="qr empty">Gerando…</div>}
+                  <ol className="small" style={{ margin: 0, paddingLeft: 18, flex: 1, minWidth: 180 }}>
+                    <li>Abra o WhatsApp no celular deste número.</li>
+                    <li>Toque em ⋮ ou Configurações → Aparelhos conectados.</li>
+                    <li>Toque em Conectar um aparelho e aponte para o QR Code.</li>
+                  </ol>
+                </div>
+              )}
+              <div className="grid3">
+                <label className="field">
+                  Leads novos no funil
+                  <select
+                    className="input"
+                    value={n.pipelineId}
+                    onChange={(e) => {
+                      const first = db.stages.filter((s) => s.pipelineId === e.target.value && s.kind === 'aberta').sort((a, b) => a.order - b.order)[0];
+                      if (first) updateWaNumber(n.id, { pipelineId: e.target.value, stageId: first.id });
+                    }}
+                  >
+                    {pipelines.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Etapa
+                  <select className="input" value={n.stageId} onChange={(e) => updateWaNumber(n.id, { stageId: e.target.value })}>
+                    {stages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Atendente padrão
+                  <select className="input" value={n.defaultOwnerId ?? ''} onChange={(e) => updateWaNumber(n.id, { defaultOwnerId: e.target.value || null })}>
+                    <option value="">Sem dono (todos veem)</option>
+                    {db.users
+                      .filter((u) => u.active)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <form
+        className="row"
+        style={{ marginTop: 12, maxWidth: 460 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const p = pipelines[0];
+          const st = p && db.stages.filter((s) => s.pipelineId === p.id && s.kind === 'aberta').sort((a, b) => a.order - b.order)[0];
+          if (!label.trim() || !p || !st) return;
+          addWaNumber(label.trim(), p.id, st.id, null);
+          setLabel('');
+          toast('Número adicionado. Clique em Conectar para ler o QR Code.');
+        }}
+      >
+        <input className="input" placeholder="Nome do número (ex.: Vendas, Assistência)" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <button className="btn primary" type="submit">
+          <Plus size={14} /> Número
+        </button>
+      </form>
     </div>
   );
 }
