@@ -37,29 +37,67 @@ hospedada em qualquer servidor de arquivos estáticos).
 
 ## Onde ficam os dados
 
-Nesta etapa os dados ficam **no navegador** de quem usa (modo local). Use
-*Configurações → Baixar backup* com frequência. Ao abrir pela primeira vez, o
-sistema vem com dados fictícios de demonstração; *Restaurar demonstração* volta
-a esse estado.
+O CRM tem dois modos:
+
+- **Nuvem (Firebase)**: login com e-mail e senha, dados compartilhados pela
+  equipe em tempo real. Ativado quando o arquivo `.env` tem a configuração do
+  Firebase (veja abaixo).
+- **Local**: sem `.env`, os dados ficam no navegador de quem usa, com dados
+  fictícios de demonstração. Bom para experimentar.
+
+## Ligar ao Firebase
+
+1. Em https://console.firebase.google.com crie um projeto (ex.: `zardo-crm`).
+2. **Authentication → Método de login**: ative **E-mail/senha**.
+3. **Firestore Database → Criar banco de dados**: modo de produção, região
+   `southamerica-east1` (São Paulo).
+4. **Firestore → Regras**: cole o conteúdo de `firestore.rules` e publique.
+5. **Configurações do projeto → Seus apps → Web (`</>`)**: registre o app e
+   copie os valores de `firebaseConfig` para um arquivo `.env` (modelo em
+   `.env.example`).
+6. `npm run build` e publique a pasta `dist/` (ex.: Firebase Hosting com
+   `npx firebase-tools deploy`).
+
+**Primeiro acesso:** a primeira pessoa a clicar em *Criar conta* vira
+**gestor**. Faça isso logo após publicar. As próximas contas ficam
+"aguardando liberação" até o gestor marcar **Ativo** em
+*Configurações → Equipe* (e escolher se é gestor ou vendedor).
+
+**Levar dados do modo local para a nuvem:** no modo local, *Configurações →
+Baixar backup*; na nuvem, como gestor, *Configurações → Importar dados*. Os
+responsáveis são ligados pelo e-mail de quem já tem conta.
+
+### Segurança (firestore.rules)
+
+- Só contas liberadas pelo gestor leem ou gravam dados.
+- Vendedor só lê e altera os próprios negócios e os sem responsável, e só as
+  próprias tarefas; não altera funis, etapas, equipe nem o próprio papel.
+- Contatos, notas e jornada são visíveis a toda a equipe ativa.
+
+### Testar sem um projeto real (emulador)
+
+```bash
+npx firebase-tools emulators:start --only auth,firestore --project demo-zardo
+npm run dev:emulador
+```
 
 ## Próximas etapas
 
-1. **Banco na nuvem (Supabase)** para a equipe compartilhar os dados, com login
-   por e-mail e senha. O esquema já está em `supabase/schema.sql`, com as mesmas
-   regras de permissão. Toda leitura e escrita passa por `src/store.ts`, que é o
-   único arquivo a trocar.
-2. **WhatsApp**: caixa de entrada de conversas ligada ao negócio (via API
+1. **WhatsApp**: caixa de entrada de conversas ligada ao negócio (via API
    oficial do WhatsApp Business ou um provedor), criação automática de lead.
-3. Importação dos dados atuais (planilha CSV exportada do CRM atual).
+2. Importação dos dados atuais (planilha CSV exportada do CRM atual).
 
 ## Estrutura
 
 ```
 src/
   types.ts        modelo de dados
-  store.ts        leitura/escrita e permissões (troca para Supabase aqui)
+  store.ts        leitura/escrita e permissões (modo local e nuvem)
+  cloud.ts        sincronização com o Firebase (login, leituras em tempo real, gravação)
+  firebase.ts     configuração do Firebase (lida do .env)
   seed.ts         dados de demonstração
   pages/          Funil, Contatos, Tarefas, Relatórios, Configurações, Login
   components/     card do negócio, contato, motivo de perda, componentes base
-supabase/schema.sql
+firestore.rules   regras de segurança do banco
+firebase.json     configuração do Firebase CLI (regras, hosting, emulador)
 ```

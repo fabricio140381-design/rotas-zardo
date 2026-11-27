@@ -1,0 +1,89 @@
+rules_version = '2';
+
+// Regras de segurança do Zardo CRM (Firestore).
+// - Só quem tem conta ATIVA (liberada pelo gestor) lê ou grava dados.
+// - Gestor vê e edita tudo, inclusive funis, etapas, equipe e listas.
+// - Vendedor vê e edita só os próprios negócios e os sem responsável,
+//   e só as próprias tarefas.
+// - A primeira pessoa a criar conta vira gestor (documento meta/bootstrap).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function me() { return get(myDoc()).data; }
+    function active() { return signedIn() && exists(myDoc()) && me().active == true; }
+    function gestor() { return active() && me().role == 'gestor'; }
+    function mine(ownerId) { return ownerId == request.auth.uid || ownerId == null; }
+
+    match /meta/bootstrap {
+      allow read: if signedIn();
+      // criado uma única vez, junto com o perfil do primeiro gestor
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(myDoc()).data.role == 'gestor';
+    }
+
+    match /users/{uid} {
+      allow read: if active() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.id == uid
+        && request.resource.data.email == request.auth.token.email
+        && (
+          (request.resource.data.role == 'vendedor' && request.resource.data.active == false)
+          || (request.resource.data.role == 'gestor' && request.resource.data.active == true
+              && !exists(/databases/$(database)/documents/meta/bootstrap)
+              && getAfter(/databases/$(database)/documents/meta/bootstrap).data.uid == uid)
+        );
+      allow update: if gestor() && request.resource.data.id == uid;
+      allow delete: if gestor() && uid != request.auth.uid;
+    }
+
+    match /pipelines/{id} {
+      allow read: if active();
+      allow write: if gestor();
+    }
+
+    match /stages/{id} {
+      allow read: if active();
+      allow write: if gestor();
+    }
+
+    match /config/{id} {
+      allow read: if active();
+      allow write: if gestor();
+    }
+
+    match /contacts/{id} {
+      allow read, write: if active();
+    }
+
+    match /deals/{id} {
+      allow read: if gestor() || (active() && mine(resource.data.ownerId));
+      allow create: if gestor() || (active() && mine(request.resource.data.ownerId));
+      allow update: if gestor() || (active() && mine(resource.data.ownerId) && mine(request.resource.data.ownerId));
+      allow delete: if gestor() || (active() && mine(resource.data.ownerId));
+    }
+
+    match /notes/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.authorId == request.auth.uid;
+      allow update: if gestor();
+      allow delete: if active();
+    }
+
+    match /events/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.byUserId == request.auth.uid;
+      allow update: if gestor();
+      allow delete: if active();
+    }
+
+    match /tasks/{id} {
+      allow read: if gestor() || (active() && resource.data.ownerId == request.auth.uid);
+      allow create: if gestor() || (active() && request.resource.data.ownerId == request.auth.uid);
+      allow update: if gestor() || (active() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid);
+      allow delete: if gestor() || (active() && resource.data.ownerId == request.auth.uid);
+    }
+  }
+}

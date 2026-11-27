@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { BarChart3, CheckSquare, Kanban, LogOut, Settings, Users } from 'lucide-react';
-import { currentUser, logout, useDb, useSession } from './store';
+import { clearError, currentUser, logout, MODE, useDb, useSession } from './store';
 import { NavContext, type Nav, type Page } from './nav';
 import { Avatar, ToastHost } from './components/ui';
-import { Login } from './pages/Login';
+import { Loading, Login, Pending } from './pages/Login';
 import { FunilPage } from './pages/Funil';
 import { ContatosPage } from './pages/Contatos';
 import { TarefasPage } from './pages/Tarefas';
@@ -17,7 +17,7 @@ type DealDialog = { kind: 'edit'; id: string } | { kind: 'new'; pipelineId?: str
 
 export default function App() {
   const db = useDb();
-  useSession();
+  const session = useSession();
   const user = currentUser(db);
   const [pageState, setPage] = useState<{ page: Page; userId: string | null }>({ page: 'funil', userId: null });
   // ao trocar de pessoa volta ao funil; vendedor nunca fica em Configurações
@@ -37,9 +37,11 @@ export default function App() {
   );
 
   if (!user) {
+    // na nuvem, logado mas com os dados ainda chegando
+    const loading = MODE === 'nuvem' && (session.status === 'carregando' || session.status === 'pronto');
     return (
       <>
-        <Login />
+        {session.status === 'pendente' ? <Pending /> : loading ? <Loading /> : <Login />}
         <ToastHost />
       </>
     );
@@ -85,6 +87,14 @@ export default function App() {
           </div>
         </aside>
         <main className="main">
+          {session.error && (
+            <div className="chip bad" role="alert" style={{ display: 'flex', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13 }}>
+              <span style={{ flex: 1 }}>{session.error}</span>
+              <button className="icon-btn" onClick={clearError} aria-label="Fechar aviso">
+                ×
+              </button>
+            </div>
+          )}
           {page === 'funil' && <FunilPage />}
           {page === 'contatos' && <ContatosPage />}
           {page === 'tarefas' && <TarefasPage />}

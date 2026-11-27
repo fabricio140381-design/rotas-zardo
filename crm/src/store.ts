@@ -1,19 +1,27 @@
 import { useSyncExternalStore } from 'react';
 import type { Contact, DB, Deal, Note, Pipeline, Stage, StageKind, Task, User } from './types';
-import { demoDb } from './seed';
+import { demoDb, emptyDb } from './seed';
 import { nowIso, uid } from './utils';
+import { cloudEnabled } from './firebase';
+import * as cloud from './cloud';
 
 /**
- * Camada de dados.
- * Hoje grava no navegador (localStorage). Todas as telas usam só as funções
- * deste arquivo, então trocar por um banco na nuvem (Supabase, ver
- * supabase/schema.sql) é uma mudança localizada aqui.
+ * Camada de dados. Todas as telas usam só as funções deste arquivo.
+ *
+ * Dois modos:
+ * - local: grava no navegador (localStorage), sem login de verdade;
+ * - nuvem: Firebase (Auth + Firestore), ativado pelas variáveis VITE_FIREBASE_*.
+ *   O estado em memória é alimentado em tempo real pelo Firestore e cada
+ *   alteração é gravada lá (ver cloud.ts).
  */
+
+export const MODE: 'local' | 'nuvem' = cloudEnabled ? 'nuvem' : 'local';
 
 const KEY = 'zardo-crm:db:v1';
 const SESSION_KEY = 'zardo-crm:session';
 
 function load(): DB {
+  if (MODE === 'nuvem') return emptyDb();
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -27,16 +35,14 @@ function load(): DB {
 }
 
 let db: DB = load();
-let sessionUserId: string | null = (() => {
-  try {
-    return localStorage.getItem(SESSION_KEY);
-  } catch {
-    return null;
-  }
-})();
 const listeners = new Set<() => void>();
 
+function notify() {
+  listeners.forEach((l) => l());
+}
+
 function persist() {
+  if (MODE !== 'local') return;
   try {
     localStorage.setItem(KEY, JSON.stringify(db));
   } catch {
@@ -45,9 +51,16 @@ function persist() {
 }
 
 function commit(next: DB) {
+  const prev = db;
   db = next;
   persist();
-  listeners.forEach((l) => l());
+  notify();
+  if (MODE === 'nuvem') {
+    cloud.writeDiff(prev, next).catch((e: unknown) => {
+      console.error(e);
+      setSession({ error: 'Não foi possível salvar na nuvem. Verifique a conexão e tente de novo.' });
+    });
+  }
 }
 
 function subscribe(l: () => void) {
@@ -59,40 +72,96 @@ export function useDb(): DB {
   return useSyncExternalStore(subscribe, () => db);
 }
 
-let sessionSnapshot = { userId: sessionUserId };
-export function useSession() {
-  return useSyncExternalStore(subscribe, () => sessionSnapshot);
-}
-
 export function getDb(): DB {
   return db;
 }
 
 // ---------- sessão ----------
+/**
+ * status:
+ * - carregando: aguardando o Firebase responder
+ * - fora: ninguém logado
+ * - pendente: conta criada, aguardando o gestor liberar
+ * - pronto: pode usar
+ */
+export interface Session {
+  status: 'carregando' | 'fora' | 'pendente' | 'pronto';
+  userId: string | null;
+  email: string | null;
+  error: string | null;
+}
+
+let session: Session = (() => {
+  if (MODE === 'nuvem') return { status: 'carregando', userId: null, email: null, error: null } as Session;
+  let userId: string | null = null;
+  try {
+    userId = localStorage.getItem(SESSION_KEY);
+  } catch {
+    /* ok */
+  }
+  return { status: userId ? 'pronto' : 'fora', userId, email: null, error: null } as Session;
+})();
+
+function setSession(patch: Partial<Session>) {
+  session = { ...session, ...patch };
+  notify();
+}
+
+export function useSession(): Session {
+  return useSyncExternalStore(subscribe, () => session);
+}
+
+export function clearError() {
+  setSession({ error: null });
+}
+
+/** modo local: entra escolhendo a pessoa */
 export function login(userId: string) {
-  sessionUserId = userId;
-  sessionSnapshot = { userId };
+  setSession({ status: 'pronto', userId });
   try {
     localStorage.setItem(SESSION_KEY, userId);
   } catch {
     /* ok */
   }
-  listeners.forEach((l) => l());
 }
 
 export function logout() {
-  sessionUserId = null;
-  sessionSnapshot = { userId: null };
+  if (MODE === 'nuvem') {
+    void cloud.signOutUser();
+    return;
+  }
+  setSession({ status: 'fora', userId: null });
   try {
     localStorage.removeItem(SESSION_KEY);
   } catch {
     /* ok */
   }
-  listeners.forEach((l) => l());
 }
 
 export function currentUser(d: DB = db): User | null {
-  return d.users.find((u) => u.id === sessionUserId && u.active) ?? null;
+  if (session.status !== 'pronto') return null;
+  return d.users.find((u) => u.id === session.userId && u.active) ?? null;
+}
+
+if (MODE === 'nuvem') {
+  cloud.start({
+    onSignedOut: () => {
+      db = emptyDb();
+      setSession({ status: 'fora', userId: null, email: null });
+    },
+    onPending: (userId, email) => setSession({ status: 'pendente', userId, email }),
+    onReady: (userId, email) => setSession({ status: 'pronto', userId, email, error: null }),
+    onCollection: (name, docs) => {
+      db = { ...db, [name]: docs } as DB;
+      notify();
+    },
+    onSettings: (settings) => {
+      db = { ...db, settings };
+      notify();
+    },
+    onError: (msg) => setSession({ error: msg }),
+    getDb: () => db,
+  });
 }
 
 // ---------- permissões ----------
@@ -357,6 +426,22 @@ export function importJson(text: string): string | null {
   try {
     const parsed = JSON.parse(text) as DB;
     if (parsed.version !== 1 || !Array.isArray(parsed.deals) || !Array.isArray(parsed.users)) return 'Arquivo inválido.';
+    if (MODE === 'nuvem') {
+      // Na nuvem a equipe é a das contas reais: responsáveis são ligados pelo e-mail.
+      const byEmail = new Map(db.users.map((u) => [u.email.toLowerCase(), u.id]));
+      const map = new Map(parsed.users.map((u) => [u.id, byEmail.get(u.email.toLowerCase()) ?? null]));
+      const me = session.userId!;
+      const remap = (id: string | null) => (id ? map.get(id) ?? null : null);
+      commit({
+        ...parsed,
+        users: db.users,
+        deals: parsed.deals.map((d) => ({ ...d, ownerId: remap(d.ownerId) })),
+        tasks: parsed.tasks.map((t) => ({ ...t, ownerId: remap(t.ownerId) ?? me })),
+        notes: parsed.notes.map((n) => ({ ...n, authorId: remap(n.authorId) ?? me })),
+        events: parsed.events.map((e) => ({ ...e, byUserId: remap(e.byUserId) ?? me })),
+      });
+      return null;
+    }
     commit(parsed);
     return null;
   } catch {

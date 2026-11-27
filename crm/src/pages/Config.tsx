@@ -9,6 +9,8 @@ import {
   importJson,
   moveStage,
   renamePipeline,
+  currentUser,
+  MODE,
   resetDemo,
   saveUser,
   setSettings,
@@ -48,7 +50,7 @@ function Funis() {
   return (
     <div className="card card-pad">
       <h3 className="section-title">Funis e etapas</h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 460px), 1fr))', gap: 12 }}>
         {pipelines.map((p) => {
           const stages = stagesOf(db, p.id);
           return (
@@ -72,8 +74,8 @@ function Funis() {
                 const count = db.deals.filter((d) => d.stageId === s.id).length;
                 return (
                   <div key={s.id} className="row" style={{ marginBottom: 6 }}>
-                    <input className="input" defaultValue={s.name} onBlur={(e) => e.target.value.trim() && updateStage(s.id, { name: e.target.value.trim() })} aria-label="Nome da etapa" />
-                    <select className="input" style={{ width: 160 }} value={s.kind} onChange={(e) => updateStage(s.id, { kind: e.target.value as StageKind })} aria-label="Tipo da etapa">
+                    <input className="input" style={{ flex: 1, minWidth: 120 }} defaultValue={s.name} onBlur={(e) => e.target.value.trim() && updateStage(s.id, { name: e.target.value.trim() })} aria-label="Nome da etapa" />
+                    <select className="input" style={{ width: 150, flex: 'none' }} value={s.kind} onChange={(e) => updateStage(s.id, { kind: e.target.value as StageKind })} aria-label="Tipo da etapa">
                       {(Object.keys(KIND_LABEL) as StageKind[]).map((k) => (
                         <option key={k} value={k}>
                           {KIND_LABEL[k]}
@@ -142,10 +144,22 @@ function Funis() {
 
 function Equipe() {
   const db = useDb();
+  const me = currentUser(db);
   const [form, setForm] = useState({ name: '', email: '', role: 'vendedor' as Role });
+  const pending = db.users.filter((u) => !u.active);
   return (
     <div className="card card-pad">
       <h3 className="section-title">Equipe</h3>
+      {MODE === 'nuvem' && (
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Para adicionar alguém, peça para a pessoa abrir o sistema e clicar em <b>Criar conta</b>. Ela aparece aqui como pendente; marque <b>Ativo</b> para liberar o acesso.
+          {pending.length > 0 && (
+            <span className="chip warn" style={{ marginLeft: 6 }}>
+              {pending.length} aguardando liberação
+            </span>
+          )}
+        </p>
+      )}
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -163,12 +177,17 @@ function Equipe() {
                   <input className="input" defaultValue={u.name} onBlur={(e) => e.target.value.trim() && saveUser({ ...u, name: e.target.value.trim() })} aria-label="Nome" />
                 </td>
                 <td>
-                  <input className="input" defaultValue={u.email} onBlur={(e) => saveUser({ ...u, email: e.target.value.trim() })} aria-label="E-mail" />
+                  {MODE === 'nuvem' ? (
+                    u.email
+                  ) : (
+                    <input className="input" defaultValue={u.email} onBlur={(e) => saveUser({ ...u, email: e.target.value.trim() })} aria-label="E-mail" />
+                  )}
                 </td>
                 <td>
                   <select
                     className="input"
                     value={u.role}
+                    disabled={u.id === me?.id}
                     onChange={(e) => {
                       const role = e.target.value as Role;
                       if (role !== 'gestor' && db.users.filter((x) => x.role === 'gestor' && x.active).length <= 1 && u.role === 'gestor') return toast('É preciso ter pelo menos um gestor ativo.');
@@ -183,6 +202,7 @@ function Equipe() {
                   <input
                     type="checkbox"
                     checked={u.active}
+                    disabled={u.id === me?.id}
                     onChange={(e) => {
                       if (!e.target.checked && u.role === 'gestor' && db.users.filter((x) => x.role === 'gestor' && x.active).length <= 1) return toast('É preciso ter pelo menos um gestor ativo.');
                       saveUser({ ...u, active: e.target.checked });
@@ -195,6 +215,7 @@ function Equipe() {
           </tbody>
         </table>
       </div>
+      {MODE === 'local' && (
       <form
         className="row wrap"
         style={{ marginTop: 10 }}
@@ -216,6 +237,7 @@ function Equipe() {
           <Plus size={14} /> Adicionar
         </button>
       </form>
+      )}
     </div>
   );
 }
@@ -261,7 +283,9 @@ function Backup() {
     <div className="card card-pad">
       <h3 className="section-title">Backup dos dados</h3>
       <p className="muted small" style={{ marginTop: 0 }}>
-        No modo local, os dados ficam neste navegador. Baixe um backup com frequência, ou para levar os dados a outro computador.
+        {MODE === 'local'
+          ? 'No modo local, os dados ficam neste navegador. Baixe um backup com frequência, ou para levar os dados a outro computador.'
+          : 'Os dados ficam na nuvem (Firebase). Baixe um backup quando quiser. "Importar dados" traz um backup do modo local: os responsáveis são ligados pelo e-mail da equipe.'}
       </p>
       <div className="row wrap">
         <button
@@ -278,7 +302,7 @@ function Backup() {
           <Download size={15} /> Baixar backup
         </button>
         <button className="btn" onClick={() => fileRef.current?.click()}>
-          <Upload size={15} /> Restaurar backup
+          <Upload size={15} /> {MODE === 'local' ? 'Restaurar backup' : 'Importar dados'}
         </button>
         <input
           ref={fileRef}
@@ -289,12 +313,13 @@ function Backup() {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (!file) return;
-            if (!window.confirm('Restaurar este backup substitui todos os dados atuais. Continuar?')) return;
+            if (!window.confirm(MODE === 'local' ? 'Restaurar este backup substitui todos os dados atuais. Continuar?' : 'Importar este arquivo substitui funis, contatos, negócios, notas e tarefas atuais (a equipe é mantida). Continuar?')) return;
             const err = importJson(await file.text());
             toast(err ?? 'Backup restaurado');
           }}
         />
         <span className="spacer" />
+        {MODE === 'local' && (
         <button
           className="btn bad"
           onClick={() => {
@@ -303,6 +328,7 @@ function Backup() {
         >
           <RotateCcw size={15} /> Restaurar demonstração
         </button>
+        )}
       </div>
     </div>
   );

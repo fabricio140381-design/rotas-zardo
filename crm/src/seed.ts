@@ -176,3 +176,32 @@ export function demoDb(): DB {
   db.tasks = tasks;
   return db;
 }
+
+/** Funis e etapas padrão para um banco novo (sem dados de exemplo). */
+export function defaultPipelines(): { pipelines: Pipeline[]; stages: Stage[] } {
+  const vendas: Pipeline = { id: uid(), name: 'Vendas', order: 0 };
+  const assist: Pipeline = { id: uid(), name: 'Assistência Técnica', order: 1 };
+  const mk = (p: Pipeline, names: [string, Stage['kind']][]): Stage[] =>
+    names.map(([name, kind], i) => ({ id: uid(), pipelineId: p.id, name, order: i, kind }));
+  return {
+    pipelines: [vendas, assist],
+    stages: [
+      ...mk(vendas, [
+        ['Novo lead', 'aberta'],
+        ['Qualificado', 'aberta'],
+        ['Visita técnica / medição', 'aberta'],
+        ['Orçamento enviado', 'aberta'],
+        ['Negociação', 'aberta'],
+        ['Venda fechada', 'ganho'],
+        ['Perdido', 'perdido'],
+      ]),
+      ...mk(assist, [
+        ['Novo chamado', 'aberta'],
+        ['Em atendimento', 'aberta'],
+        ['Visita agendada', 'aberta'],
+        ['Finalizado', 'ganho'],
+        ['Cancelado', 'perdido'],
+      ]),
+    ],
+  };
+}
