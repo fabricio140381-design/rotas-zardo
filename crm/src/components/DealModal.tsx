@@ -19,7 +19,7 @@ import {
 import { useNav } from '../nav';
 import { CHANNELS, CHANNEL_LABEL, type Channel, type Deal } from '../types';
 import { daysBetween, fmtDate, fmtDateTime, fromLocalInput, money, toLocalInput, whatsappLink } from '../utils';
-import { Avatar, Modal, TagInput, toast } from './ui';
+import { Avatar, confirmDialog, Modal, TagInput, toast } from './ui';
 import { LossReasonModal } from './LossReasonModal';
 
 const TAG_SUGGESTIONS = ['Quente', 'Morno', 'Frio', 'Arquiteto', 'Obra nova', 'Reforma', 'Aguardando retorno'];
@@ -100,8 +100,8 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
               className="icon-btn"
               title="Excluir negócio"
               aria-label="Excluir negócio"
-              onClick={() => {
-                if (window.confirm('Excluir este negócio com notas, tarefas e jornada?')) {
+              onClick={async () => {
+                if (await confirmDialog('Excluir este negócio com notas, tarefas e jornada?', 'Excluir')) {
                   deleteDeal(deal.id);
                   onClose();
                 }

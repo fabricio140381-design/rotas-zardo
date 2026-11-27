@@ -19,7 +19,7 @@ import {
   useDb,
 } from '../store';
 import type { Role, StageKind } from '../types';
-import { toast } from '../components/ui';
+import { confirmDialog, toast } from '../components/ui';
 
 const KIND_LABEL: Record<StageKind, string> = { aberta: 'Em andamento', ganho: 'Fecha como GANHO', perdido: 'Fecha como PERDIDO' };
 
@@ -61,8 +61,8 @@ function Funis() {
                   className="icon-btn"
                   aria-label="Excluir funil"
                   title="Excluir funil"
-                  onClick={() => {
-                    if (!window.confirm(`Excluir o funil "${p.name}"?`)) return;
+                  onClick={async () => {
+                    if (!(await confirmDialog(`Excluir o funil "${p.name}"?`, 'Excluir'))) return;
                     const err = deletePipeline(p.id);
                     if (err) toast(err);
                   }}
@@ -313,7 +313,7 @@ function Backup() {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (!file) return;
-            if (!window.confirm(MODE === 'local' ? 'Restaurar este backup substitui todos os dados atuais. Continuar?' : 'Importar este arquivo substitui funis, contatos, negócios, notas e tarefas atuais (a equipe é mantida). Continuar?')) return;
+            if (!(await confirmDialog(MODE === 'local' ? 'Restaurar este backup substitui todos os dados atuais. Continuar?' : 'Importar este arquivo substitui funis, contatos, negócios, notas e tarefas atuais (a equipe é mantida). Continuar?', 'Substituir dados'))) return;
             const err = importJson(await file.text());
             toast(err ?? 'Backup restaurado');
           }}
@@ -322,8 +322,8 @@ function Backup() {
         {MODE === 'local' && (
         <button
           className="btn bad"
-          onClick={() => {
-            if (window.confirm('Apagar tudo e voltar aos dados de demonstração?')) resetDemo();
+          onClick={async () => {
+            if (await confirmDialog('Apagar tudo e voltar aos dados de demonstração?', 'Apagar tudo')) resetDemo();
           }}
         >
           <RotateCcw size={15} /> Restaurar demonstração

@@ -96,6 +96,47 @@ export function TagInput({ value, onChange, suggestions = [] }: { value: string[
   );
 }
 
-export function useConfirm() {
-  return (msg: string) => window.confirm(msg);
+/**
+ * Confirmação dentro da página (no lugar de window.confirm, que alguns
+ * visualizadores bloqueiam). Uso: if (await confirmDialog('Excluir?')) ...
+ */
+type ConfirmReq = { msg: string; ok: string; resolve: (v: boolean) => void };
+let confirmSetter: ((r: ConfirmReq | null) => void) | null = null;
+export function confirmDialog(msg: string, ok = 'Confirmar'): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!confirmSetter) return resolve(window.confirm(msg));
+    confirmSetter({ msg, ok, resolve });
+  });
+}
+export function ConfirmHost() {
+  const [req, setReq] = useState<ConfirmReq | null>(null);
+  useEffect(() => {
+    confirmSetter = setReq;
+    return () => {
+      confirmSetter = null;
+    };
+  }, []);
+  if (!req) return null;
+  const done = (v: boolean) => {
+    req.resolve(v);
+    setReq(null);
+  };
+  return (
+    <Modal
+      title="Confirmar"
+      onClose={() => done(false)}
+      footer={
+        <>
+          <button className="btn" onClick={() => done(false)}>
+            Cancelar
+          </button>
+          <button className="btn bad" autoFocus onClick={() => done(true)}>
+            {req.ok}
+          </button>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>{req.msg}</p>
+    </Modal>
+  );
 }

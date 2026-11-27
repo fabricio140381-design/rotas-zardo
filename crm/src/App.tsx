@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { BarChart3, CheckSquare, Kanban, LogOut, Settings, Users } from 'lucide-react';
 import { clearError, currentUser, logout, MODE, useDb, useSession } from './store';
 import { NavContext, type Nav, type Page } from './nav';
-import { Avatar, ToastHost } from './components/ui';
+import { Avatar, ConfirmHost, ToastHost } from './components/ui';
 import { Loading, Login, Pending } from './pages/Login';
 import { FunilPage } from './pages/Funil';
 import { ContatosPage } from './pages/Contatos';
@@ -113,6 +113,7 @@ export default function App() {
         />
       )}
       {contactDialog && <ContactModal contactId={contactDialog} onClose={() => setContactDialog(null)} />}
+      <ConfirmHost />
       <ToastHost />
     </NavContext.Provider>
   );

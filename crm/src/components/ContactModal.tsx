@@ -3,7 +3,7 @@ import { MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { canSeeDeal, currentUser, deleteContact, saveContact, stageById, useDb } from '../store';
 import { useNav } from '../nav';
 import { money, whatsappLink } from '../utils';
-import { Modal, toast } from './ui';
+import { confirmDialog, Modal, toast } from './ui';
 
 export function ContactModal({ contactId, onClose }: { contactId: string; onClose: () => void }) {
   const db = useDb();
@@ -41,8 +41,8 @@ export function ContactModal({ contactId, onClose }: { contactId: string; onClos
             className="icon-btn"
             aria-label="Excluir contato"
             title="Excluir contato"
-            onClick={() => {
-              if (window.confirm('Excluir este contato? Os negócios ficam, mas sem contato.')) {
+            onClick={async () => {
+              if (await confirmDialog('Excluir este contato? Os negócios ficam, mas sem contato.', 'Excluir')) {
                 deleteContact(existing.id);
                 onClose();
               }
