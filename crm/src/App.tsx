@@ -1,0 +1,109 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { BarChart3, CheckSquare, Kanban, LogOut, Settings, Users } from 'lucide-react';
+import { currentUser, logout, useDb, useSession } from './store';
+import { NavContext, type Nav, type Page } from './nav';
+import { Avatar, ToastHost } from './components/ui';
+import { Login } from './pages/Login';
+import { FunilPage } from './pages/Funil';
+import { ContatosPage } from './pages/Contatos';
+import { TarefasPage } from './pages/Tarefas';
+import { RelatoriosPage } from './pages/Relatorios';
+import { ConfigPage } from './pages/Config';
+import { DealModal, NewDealModal } from './components/DealModal';
+import { ContactModal } from './components/ContactModal';
+import { startOfDay } from './utils';
+
+type DealDialog = { kind: 'edit'; id: string } | { kind: 'new'; pipelineId?: string; stageId?: string; contactId?: string } | null;
+
+export default function App() {
+  const db = useDb();
+  useSession();
+  const user = currentUser(db);
+  const [pageState, setPage] = useState<{ page: Page; userId: string | null }>({ page: 'funil', userId: null });
+  // ao trocar de pessoa volta ao funil; vendedor nunca fica em Configurações
+  const page: Page = pageState.userId !== user?.id || (pageState.page === 'config' && user?.role !== 'gestor') ? 'funil' : pageState.page;
+  const [dealDialog, setDealDialog] = useState<DealDialog>(null);
+  const [contactDialog, setContactDialog] = useState<string | null>(null);
+
+  const nav: Nav = useMemo(
+    () => ({
+      page,
+      go: (p: Page) => setPage({ page: p, userId: user?.id ?? null }),
+      openDeal: (id) => setDealDialog({ kind: 'edit', id }),
+      newDeal: (opts) => setDealDialog({ kind: 'new', ...opts }),
+      openContact: (id) => setContactDialog(id),
+    }),
+    [page, user?.id],
+  );
+
+  if (!user) {
+    return (
+      <>
+        <Login />
+        <ToastHost />
+      </>
+    );
+  }
+
+  const tomorrow = startOfDay(new Date()).getTime() + 86_400_000;
+  const dueCount = db.tasks.filter((t) => !t.doneAt && t.ownerId === user.id && new Date(t.dueAt).getTime() < tomorrow).length;
+
+  const items: { id: Page; label: string; icon: ReactNode; badge?: number; gestor?: boolean }[] = [
+    { id: 'funil', label: 'Funil de vendas', icon: <Kanban size={18} /> },
+    { id: 'contatos', label: 'Contatos', icon: <Users size={18} /> },
+    { id: 'tarefas', label: 'Tarefas', icon: <CheckSquare size={18} />, badge: dueCount },
+    { id: 'relatorios', label: 'Relatórios', icon: <BarChart3 size={18} /> },
+    { id: 'config', label: 'Configurações', icon: <Settings size={18} />, gestor: true },
+  ];
+
+  return (
+    <NavContext.Provider value={nav}>
+      <div className="app">
+        <aside className="sidebar">
+          <div className="logo">
+            <span className="logo-mark">Z</span>
+            Zardo CRM
+          </div>
+          {items
+            .filter((i) => !i.gestor || user.role === 'gestor')
+            .map((i) => (
+              <button key={i.id} className={`nav-btn ${page === i.id ? 'active' : ''}`} onClick={() => nav.go(i.id)} title={i.label}>
+                {i.icon}
+                <span className="lbl">{i.label}</span>
+                {!!i.badge && <span className="nav-badge">{i.badge}</span>}
+              </button>
+            ))}
+          <div className="sidebar-foot">
+            <Avatar name={user.name} />
+            <div className="who">
+              <b>{user.name}</b>
+              <span>{user.role === 'gestor' ? 'Gestor' : 'Vendedor'}</span>
+            </div>
+            <button className="icon-btn" style={{ color: '#cbd5e1' }} onClick={logout} title="Sair" aria-label="Sair">
+              <LogOut size={17} />
+            </button>
+          </div>
+        </aside>
+        <main className="main">
+          {page === 'funil' && <FunilPage />}
+          {page === 'contatos' && <ContatosPage />}
+          {page === 'tarefas' && <TarefasPage />}
+          {page === 'relatorios' && <RelatoriosPage />}
+          {page === 'config' && user.role === 'gestor' && <ConfigPage />}
+        </main>
+      </div>
+      {dealDialog?.kind === 'edit' && <DealModal dealId={dealDialog.id} onClose={() => setDealDialog(null)} />}
+      {dealDialog?.kind === 'new' && (
+        <NewDealModal
+          pipelineId={dealDialog.pipelineId}
+          stageId={dealDialog.stageId}
+          contactId={dealDialog.contactId}
+          onClose={() => setDealDialog(null)}
+          onCreated={(id) => setDealDialog({ kind: 'edit', id })}
+        />
+      )}
+      {contactDialog && <ContactModal contactId={contactDialog} onClose={() => setContactDialog(null)} />}
+      <ToastHost />
+    </NavContext.Provider>
+  );
+}
