@@ -2,23 +2,36 @@ import { useState, type ReactNode } from 'react';
 import { LogOut } from 'lucide-react';
 import { login, logout, MODE, useDb, useSession } from '../store';
 import { resetPassword, signIn, signUp } from '../cloud';
-import { Avatar } from '../components/ui';
+import { Avatar, Logo } from '../components/ui';
 
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="login">
-      <div className="box">
-        <div className="row" style={{ gap: 12 }}>
-          <span className="logo-mark" style={{ color: '#fff', width: 40, height: 40, fontSize: 20 }}>
-            Z
-          </span>
-          <div>
-            <h1 style={{ fontSize: 22 }}>Zardo CRM</h1>
-            <div className="muted small">Funil, clientes e equipe num só lugar</div>
-          </div>
+      <aside className="login-art">
+        <div className="panes" aria-hidden="true" />
+        <div className="brand">
+          <Logo />
+          Zardo CRM
         </div>
-        {children}
-      </div>
+        <div>
+          <h2>Do primeiro “oi” no WhatsApp à obra entregue.</h2>
+          <p>Conversas, funil de vendas, visitas técnicas e orçamentos da Zardo Esquadrias num só lugar.</p>
+        </div>
+        <div className="specs" aria-hidden="true">
+          <span>
+            <b>WhatsApp</b>vários números
+          </span>
+          <span>
+            <b>Funil</b>do lead à venda
+          </span>
+          <span>
+            <b>Equipe</b>em tempo real
+          </span>
+        </div>
+      </aside>
+      <main className="login-form">
+        <div className="box">{children}</div>
+      </main>
     </div>
   );
 }
@@ -33,8 +46,9 @@ function LocalLogin() {
   const users = db.users.filter((u) => u.active);
   return (
     <Shell>
-      <p className="muted" style={{ marginTop: 20, marginBottom: 0 }}>
-        Quem está usando?
+      <h1>Entrar</h1>
+      <p className="muted" style={{ margin: '6px 0 0' }}>
+        Escolha quem está usando.
       </p>
       <div className="user-pick">
         {users.map((u) => (
@@ -83,7 +97,7 @@ function CloudLogin() {
 
   return (
     <Shell>
-      <h2 style={{ fontSize: 18, margin: '22px 0 12px' }}>{titles[mode]}</h2>
+      <h1 style={{ marginBottom: 18 }}>{titles[mode]}</h1>
       <form
         style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
         onSubmit={(e) => {
@@ -115,11 +129,11 @@ function CloudLogin() {
           </label>
         )}
         {msg && (
-          <div className={`chip ${msg.kind === 'erro' ? 'bad' : 'ok'}`} style={{ borderRadius: 8, padding: '8px 10px', fontSize: 13, whiteSpace: 'normal' }} role="alert">
+          <div className={`alert ${msg.kind === 'erro' ? 'bad' : 'ok'}`} role="alert">
             {msg.text}
           </div>
         )}
-        <button className="btn primary" type="submit" disabled={!valid || busy} style={{ justifyContent: 'center', padding: '10px 12px' }}>
+        <button className="btn primary" type="submit" disabled={!valid || busy} style={{ height: 40, marginTop: 4 }}>
           {busy ? 'Aguarde…' : mode === 'entrar' ? 'Entrar' : mode === 'criar' ? 'Criar conta' : 'Enviar link'}
         </button>
       </form>
@@ -151,9 +165,7 @@ function CloudLogin() {
 export function Loading() {
   return (
     <Shell>
-      <p className="muted" style={{ marginTop: 20, marginBottom: 0 }}>
-        Carregando…
-      </p>
+      <p className="muted" style={{ margin: 0 }}>Carregando…</p>
     </Shell>
   );
 }
@@ -162,7 +174,7 @@ export function Pending() {
   const s = useSession();
   return (
     <Shell>
-      <h2 style={{ fontSize: 18, margin: '22px 0 8px' }}>Aguardando liberação</h2>
+      <h1 style={{ marginBottom: 10 }}>Aguardando liberação</h1>
       <p className="muted" style={{ marginTop: 0 }}>
         Sua conta <b style={{ color: 'var(--text)' }}>{s.email}</b> foi criada. Peça ao gestor para liberar o seu acesso em <b>Configurações → Equipe</b>. Esta tela atualiza sozinha.
       </p>

@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { BarChart3, CheckSquare, Kanban, LogOut, MessageCircle, Settings, Users } from 'lucide-react';
 import { canSeeConversation, clearError, currentUser, logout, MODE, useDb, useSession } from './store';
 import { NavContext, type Nav, type Page } from './nav';
-import { Avatar, ConfirmHost, ToastHost } from './components/ui';
+import { Avatar, ConfirmHost, Logo, ToastHost } from './components/ui';
 import { Loading, Login, Pending } from './pages/Login';
 import { FunilPage } from './pages/Funil';
 import { ConversasPage } from './pages/Conversas';
@@ -63,7 +63,7 @@ export default function App() {
   const unanswered = db.conversations.filter((c) => c.unread > 0 && canSeeConversation(user, c)).length;
   const items: { id: Page; label: string; icon: ReactNode; badge?: number; gestor?: boolean }[] = [
     { id: 'conversas', label: 'Conversas', icon: <MessageCircle size={18} />, badge: unanswered },
-    { id: 'funil', label: 'Funil de vendas', icon: <Kanban size={18} /> },
+    { id: 'funil', label: 'Funil', icon: <Kanban size={18} /> },
     { id: 'contatos', label: 'Contatos', icon: <Users size={18} /> },
     { id: 'tarefas', label: 'Tarefas', icon: <CheckSquare size={18} />, badge: dueCount },
     { id: 'relatorios', label: 'Relatórios', icon: <BarChart3 size={18} /> },
@@ -75,8 +75,11 @@ export default function App() {
       <div className="app">
         <aside className="sidebar">
           <div className="logo">
-            <span className="logo-mark">Z</span>
-            Zardo CRM
+            <Logo />
+            <span>
+              Zardo CRM
+              <small>Esquadrias</small>
+            </span>
           </div>
           {items
             .filter((i) => !i.gestor || user.role === 'gestor')
@@ -93,14 +96,24 @@ export default function App() {
               <b>{user.name}</b>
               <span>{user.role === 'gestor' ? 'Gestor' : 'Vendedor'}</span>
             </div>
-            <button className="icon-btn" style={{ color: '#cbd5e1' }} onClick={logout} title="Sair" aria-label="Sair">
+            <button className="side-icon" onClick={logout} title="Sair" aria-label="Sair">
               <LogOut size={17} />
             </button>
           </div>
         </aside>
+        <header className="topbar">
+          <div className="logo">
+            <Logo size={28} />
+            <span>Zardo CRM</span>
+          </div>
+          <Avatar name={user.name} />
+          <button className="side-icon" onClick={logout} title="Sair" aria-label="Sair">
+            <LogOut size={17} />
+          </button>
+        </header>
         <main className="main">
           {session.error && (
-            <div className="chip bad" role="alert" style={{ display: 'flex', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13 }}>
+            <div className="alert bad" role="alert" style={{ marginBottom: 14 }}>
               <span style={{ flex: 1 }}>{session.error}</span>
               <button className="icon-btn" onClick={clearError} aria-label="Fechar aviso">
                 ×

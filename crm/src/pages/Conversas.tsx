@@ -271,7 +271,7 @@ function Chat({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
         <div ref={endRef} />
       </div>
       {num && num.status !== 'conectado' && (
-        <div className="chip warn" style={{ borderRadius: 0, padding: '8px 14px', display: 'flex' }}>
+        <div className="alert warn" style={{ borderRadius: 0 }}>
           <AlertTriangle size={14} /> O número {num.label} está desconectado. As mensagens serão enviadas quando ele voltar.
         </div>
       )}
@@ -365,7 +365,7 @@ function StatusIcon({ m }: { m: Message }) {
   if (m.status === 'pendente') return <Clock size={12} aria-label="Enviando" />;
   if (m.status === 'erro') return <AlertTriangle size={12} color="var(--bad)" aria-label="Erro" />;
   if (m.status === 'enviada') return <Check size={13} aria-label="Enviada" />;
-  return <CheckCheck size={13} color={m.status === 'lida' ? '#2563eb' : undefined} aria-label={m.status === 'lida' ? 'Lida' : 'Entregue'} />;
+  return <CheckCheck size={13} color={m.status === 'lida' ? 'var(--info)' : undefined} aria-label={m.status === 'lida' ? 'Lida' : 'Entregue'} />;
 }
 
 function SimulateModal({ onClose }: { onClose: () => void }) {

@@ -25,11 +25,31 @@ export function Modal(props: { title: ReactNode; onClose: () => void; children: 
   );
 }
 
+/** Tom estável por nome: cada pessoa ganha sempre a mesma cor. */
+function hueOf(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const hues = [18, 32, 148, 175, 205, 228, 262, 330];
+  return hues[h % hues.length]!;
+}
+
 export function Avatar({ name }: { name: string }) {
   return (
-    <span className="avatar" title={name}>
+    <span className="avatar" title={name} style={{ ['--h' as string]: hueOf(name) }}>
       {initials(name)}
     </span>
+  );
+}
+
+/** Marca da Zardo: uma esquadria (caixilho com travessa e montante). */
+export function Logo({ size = 32 }: { size?: number }) {
+  return (
+    <svg className="logo-mark" width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" opacity="0.14" />
+      <rect x="8" y="6.5" width="16" height="19" rx="1.8" stroke="currentColor" strokeWidth="2.2" />
+      <path d="M16 6.5v19M8 14.5h16" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M10.5 17.5l3.5-3.5M18.5 11l2.5-2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+    </svg>
   );
 }
 

@@ -113,7 +113,7 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
         )
       }
     >
-      {!canEdit && <p className="chip warn" style={{ marginTop: 0 }}>Somente leitura: este negócio é de outro vendedor.</p>}
+      {!canEdit && <p className="alert warn" style={{ marginTop: 0 }}>Somente leitura: este negócio é de outro vendedor.</p>}
       <div className="deal-layout">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="grid2">
@@ -198,7 +198,10 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
             .filter((c) => c.dealId === deal.id)
             .map((c) => (
               <button key={c.id} className="btn" style={{ justifyContent: 'flex-start' }} onClick={() => nav.openConversation(c.id)}>
-                <MessageCircle size={15} color="#16a34a" /> Conversa no WhatsApp ({db.waNumbers.find((n) => n.id === c.numberId)?.label}) · {c.lastMessageText.slice(0, 50)}
+                <MessageCircle size={15} color="var(--ok)" />
+                <span className="ellipsis">
+                  Conversa no WhatsApp ({db.waNumbers.find((n) => n.id === c.numberId)?.label}) · {c.lastMessageText}
+                </span>
                 {c.unread > 0 && <span className="unread" style={{ marginLeft: 'auto' }}>{c.unread}</span>}
               </button>
             ))}

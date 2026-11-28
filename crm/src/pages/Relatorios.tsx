@@ -1,15 +1,37 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { currentUser, stagesOf, useDb, visibleDeals } from '../store';
 import { CHANNEL_LABEL, type Channel } from '../types';
 import { daysBetween, inRange, money, moneyShort, periodRange, PERIOD_LABEL, type Period } from '../utils';
 
-const BLUE = '#2563eb';
-const GREEN = '#16a34a';
-const RED = '#dc2626';
+/** Cores dos gráficos lidas dos tokens do CSS, para acompanhar o tema claro/escuro. */
+function useChartColors() {
+  const read = () => {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (n: string, f: string) => cs.getPropertyValue(n).trim() || f;
+    return { accent: v('--accent', '#985826'), ok: v('--ok', '#157a3c'), bad: v('--bad', '#bf3329'), muted: v('--muted', '#6a717d'), line: v('--line-strong', '#ddd'), hover: v('--hover', '#eee') };
+  };
+  const [c, setC] = useState(read);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => setC(read());
+    mq.addEventListener('change', on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => {
+      mq.removeEventListener('change', on);
+      mo.disconnect();
+    };
+  }, []);
+  return c;
+}
 
 export function RelatoriosPage() {
   const db = useDb();
+  const c = useChartColors();
+  const axis = { tick: { fill: c.muted, fontSize: 12 }, axisLine: false, tickLine: false } as const;
+  const grid = { stroke: c.line, strokeDasharray: '2 4' };
+  const tip = { cursor: { fill: c.hover } };
   const user = currentUser(db)!;
   const [period, setPeriod] = useState<Period>('mes_atual');
   const [pipelineId, setPipelineId] = useState<string>('todos');
@@ -105,52 +127,52 @@ export function RelatoriosPage() {
       {user.role !== 'gestor' && <p className="muted small" style={{ marginTop: -8 }}>Mostrando só os seus números.</p>}
 
       <div className="kpis">
-        <Kpi label="Vendas" value={money(wonValue)} sub={`${won.length} negócio(s) ganho(s)`} color={GREEN} />
+        <Kpi label="Vendas" value={money(wonValue)} sub={`${won.length} negócio(s) ganho(s)`} color="var(--ok)" />
         <Kpi label="Ticket médio" value={won.length ? money(wonValue / won.length) : '—'} />
         <Kpi label="Conversão" value={conv === null ? '—' : `${conv.toFixed(0)}%`} sub="ganhos ÷ (ganhos + perdidos)" />
-        <Kpi label="Perdidos" value={String(lost.length)} sub={money(lost.reduce((s, d) => s + d.value, 0))} color={RED} />
+        <Kpi label="Perdidos" value={String(lost.length)} sub={money(lost.reduce((s, d) => s + d.value, 0))} color="var(--bad)" />
         <Kpi label="Novos negócios" value={String(created.length)} sub={PERIOD_LABEL[period].toLowerCase()} />
-        <Kpi label="Carteira aberta hoje" value={moneyShort(open.reduce((s, d) => s + d.value, 0))} sub={`${open.length} negócio(s)`} color={BLUE} />
+        <Kpi label="Carteira aberta hoje" value={moneyShort(open.reduce((s, d) => s + d.value, 0))} sub={`${open.length} negócio(s)`} color="var(--accent)" />
         <Kpi label="Ciclo médio de venda" value={cycle === null ? '—' : `${cycle.toFixed(0)} dias`} sub="da criação ao ganho" />
-        <Kpi label="Tarefas atrasadas" value={String(lateTasks)} color={lateTasks ? RED : undefined} />
+        <Kpi label="Tarefas atrasadas" value={String(lateTasks)} color={lateTasks ? 'var(--bad)' : undefined} />
       </div>
 
       <div className="charts">
         <ChartCard title="Vendas por mês (últimos 6 meses)">
           <BarChart data={byMonth}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="mes" />
-            <YAxis tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} mil` : String(v))} width={56} />
-            <Tooltip formatter={(v) => money(Number(v))} />
-            <Bar dataKey="valor" name="Vendido" fill={GREEN} radius={[4, 4, 0, 0]} />
+            <CartesianGrid {...grid} vertical={false} />
+            <XAxis {...axis} dataKey="mes" />
+            <YAxis {...axis} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)} mil` : String(v))} width={56} />
+            <Tooltip {...tip} formatter={(v) => money(Number(v))} />
+            <Bar dataKey="valor" name="Vendido" fill={c.ok} radius={[5, 5, 0, 0]} maxBarSize={44} />
           </BarChart>
         </ChartCard>
         <ChartCard title="Negócios em aberto por etapa" empty={!funnel.some((f) => f.qtd)}>
           <BarChart data={funnel} layout="vertical" margin={{ left: 20 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-            <XAxis type="number" allowDecimals={false} />
-            <YAxis type="category" dataKey="etapa" width={140} />
-            <Tooltip formatter={(v, n) => (n === 'Valor' ? money(Number(v)) : v)} />
-            <Bar dataKey="qtd" name="Negócios" fill={BLUE} radius={[0, 4, 4, 0]} />
+            <CartesianGrid {...grid} horizontal={false} />
+            <XAxis {...axis} type="number" allowDecimals={false} />
+            <YAxis {...axis} type="category" dataKey="etapa" width={140} />
+            <Tooltip {...tip} formatter={(v, n) => (n === 'Valor' ? money(Number(v)) : v)} />
+            <Bar dataKey="qtd" name="Negócios" fill={c.accent} radius={[0, 5, 5, 0]} maxBarSize={26} />
           </BarChart>
         </ChartCard>
         <ChartCard title="Origem dos negócios por canal" empty={!byChannel.length}>
           <BarChart data={byChannel}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="canal" />
-            <YAxis allowDecimals={false} width={40} />
-            <Tooltip />
-            <Bar dataKey="novos" name="Novos" fill={BLUE} radius={[4, 4, 0, 0]} />
-            <Bar dataKey="vendas" name="Vendas" fill={GREEN} radius={[4, 4, 0, 0]} />
+            <CartesianGrid {...grid} vertical={false} />
+            <XAxis {...axis} dataKey="canal" />
+            <YAxis {...axis} allowDecimals={false} width={40} />
+            <Tooltip {...tip} />
+            <Bar dataKey="novos" name="Novos" fill={c.accent} radius={[5, 5, 0, 0]} maxBarSize={44} />
+            <Bar dataKey="vendas" name="Vendas" fill={c.ok} radius={[5, 5, 0, 0]} maxBarSize={44} />
           </BarChart>
         </ChartCard>
         <ChartCard title="Motivos de perda" empty={!lossReasons.length}>
           <BarChart data={lossReasons} layout="vertical" margin={{ left: 20 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-            <XAxis type="number" allowDecimals={false} />
-            <YAxis type="category" dataKey="motivo" width={150} />
-            <Tooltip />
-            <Bar dataKey="qtd" name="Perdidos" fill={RED} radius={[0, 4, 4, 0]} />
+            <CartesianGrid {...grid} horizontal={false} />
+            <XAxis {...axis} type="number" allowDecimals={false} />
+            <YAxis {...axis} type="category" dataKey="motivo" width={150} />
+            <Tooltip {...tip} />
+            <Bar dataKey="qtd" name="Perdidos" fill={c.bad} radius={[0, 5, 5, 0]} maxBarSize={26} />
           </BarChart>
         </ChartCard>
       </div>
@@ -196,8 +218,11 @@ export function RelatoriosPage() {
 
 function Kpi({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   return (
-    <div className="card kpi" style={color ? { borderTop: `3px solid ${color}` } : undefined}>
-      <div className="label">{label}</div>
+    <div className="card kpi">
+      <div className="label">
+        <i style={color ? { background: color } : undefined} />
+        {label}
+      </div>
       <div className="value">{value}</div>
       {sub && <div className="sub">{sub}</div>}
     </div>
