@@ -1,6 +1,8 @@
 // Firebase Admin nas funções do Netlify.
-// A chave da conta de serviço fica na variável FIREBASE_SERVICE_ACCOUNT
-// (o conteúdo do arquivo JSON, colado nas variáveis de ambiente do Netlify).
+// Credenciais da conta de serviço do Firebase, nas variáveis de ambiente do Netlify:
+//   FIREBASE_CLIENT_EMAIL  campo "client_email" do arquivo JSON da chave
+//   FIREBASE_PRIVATE_KEY   campo "private_key" do arquivo JSON da chave
+// (o Netlify limita as variáveis a ~4 KB no total, por isso não usamos o JSON inteiro)
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -12,11 +14,11 @@ function init() {
     initializeApp({ projectId });
     return;
   }
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-  if (!raw) throw new Error('Falta a variável FIREBASE_SERVICE_ACCOUNT no Netlify.');
-  const json = raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
-  const sa = JSON.parse(json);
-  initializeApp({ credential: cert(sa), projectId: sa.project_id || projectId });
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  // aceita a chave colada com quebras de linha reais ou com "\n"
+  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n').replace(/^"|"$/g, '');
+  if (!clientEmail || !privateKey) throw new Error('Faltam FIREBASE_CLIENT_EMAIL e FIREBASE_PRIVATE_KEY nas variáveis do Netlify.');
+  initializeApp({ credential: cert({ projectId, clientEmail, privateKey }), projectId });
 }
 
 export function db() {
