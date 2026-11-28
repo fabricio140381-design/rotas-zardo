@@ -1,7 +1,7 @@
 // API oficial do WhatsApp (WhatsApp Cloud API, da Meta).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const BASE = () => (process.env.META_GRAPH_URL || 'https://graph.facebook.com/v23.0').replace(/\/$/, '');
+const BASE = () => (process.env.META_GRAPH_URL || 'https://graph.facebook.com/v25.0').replace(/\/$/, '');
 
 function token() {
   const t = process.env.META_TOKEN;
