@@ -16,6 +16,7 @@ import {
   disconnectWaNumber,
   MODE,
   updateWaNumber,
+  verifyWaNumber,
   resetDemo,
   saveUser,
   setSettings,
@@ -352,13 +353,36 @@ function WhatsApp() {
   const db = useDb();
   const pipelines = [...db.pipelines].sort((a, b) => a.order - b.order);
   const [label, setLabel] = useState('');
+  const [provider, setProvider] = useState<'meta' | 'evolution'>('meta');
+  const [checking, setChecking] = useState<string | null>(null);
+  const webhookUrl = `${window.location.origin}/.netlify/functions/whatsapp-webhook`;
   return (
     <div className="card card-pad">
       <h3 className="section-title">WhatsApp</h3>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Cada número da Zardo é conectado lendo um QR Code com o celular (WhatsApp → Aparelhos conectados → Conectar um aparelho). Mensagens de clientes novos criam o contato e um negócio no funil escolhido.
-        {MODE === 'nuvem' && ' A conexão depende do servidor do WhatsApp (pasta whatsapp-ponte) estar ligado.'}
+        Cada número da Zardo é ligado pela API oficial do WhatsApp (Meta) ou por QR Code. Mensagens de clientes novos criam o contato e um negócio no funil escolhido.
+        {MODE === 'nuvem' && ' Números por QR Code dependem do servidor do WhatsApp (pasta whatsapp-ponte) estar ligado.'}
       </p>
+      {MODE === 'nuvem' && (
+        <div className="alert" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+          <span>
+            API oficial: no painel da Meta, em <b>WhatsApp → Configuração</b>, use esta URL de retorno (webhook) e o mesmo token de verificação configurado no Netlify (META_VERIFY_TOKEN):
+          </span>
+          <code className="mono" style={{ userSelect: 'all', overflowWrap: 'anywhere' }}>{webhookUrl}</code>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              navigator.clipboard?.writeText(webhookUrl).then(
+                () => toast('URL copiada'),
+                () => toast('Selecione e copie a URL'),
+              );
+            }}
+          >
+            Copiar
+          </button>
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))', gap: 12 }}>
         {db.waNumbers.map((n) => {
           const [statusText, statusClass] = STATUS_LABEL[n.status];
@@ -384,8 +408,15 @@ function WhatsApp() {
               <div className="row wrap">
                 <span className={`chip ${statusClass}`}>{statusText}</span>
                 {n.phone && <span className="small muted">{formatPhone(n.phone)}</span>}
+                <span className="chip">{n.provider === 'evolution' ? 'QR Code' : 'API oficial'}</span>
                 <span className="spacer" />
-                {n.status === 'desconectado' ? (
+                {n.provider !== 'evolution' ? (
+                  n.status === 'conectado' && (
+                    <button className="btn small" onClick={() => disconnectWaNumber(n.id)}>
+                      Desligar
+                    </button>
+                  )
+                ) : n.status === 'desconectado' ? (
                   <button className="btn primary small" disabled={busy} onClick={() => connectWaNumber(n.id)}>
                     {busy ? 'Gerando QR Code…' : 'Conectar'}
                   </button>
@@ -395,6 +426,31 @@ function WhatsApp() {
                   </button>
                 )}
               </div>
+              {n.provider !== 'evolution' && (
+                <form
+                  className="row wrap"
+                  style={{ alignItems: 'flex-end' }}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const input = (e.currentTarget.elements.namedItem('pnid') as HTMLInputElement).value.trim();
+                    if (input !== (n.phoneNumberId ?? '')) updateWaNumber(n.id, { phoneNumberId: input });
+                    setChecking(n.id);
+                    // aguarda a gravação antes de pedir a verificação
+                    await new Promise((r) => setTimeout(r, 600));
+                    const err = await verifyWaNumber(n.id);
+                    setChecking(null);
+                    toast(err ?? 'Número conectado à API oficial do WhatsApp.');
+                  }}
+                >
+                  <label className="field" style={{ flex: '1 1 220px' }}>
+                    Identificação do número (Phone Number ID)
+                    <input name="pnid" className="input mono" defaultValue={n.phoneNumberId ?? ''} placeholder="ex.: 123456789012345" inputMode="numeric" />
+                  </label>
+                  <button className="btn primary" type="submit" disabled={checking === n.id}>
+                    {checking === n.id ? 'Verificando…' : n.status === 'conectado' ? 'Verificar de novo' : 'Conectar'}
+                  </button>
+                </form>
+              )}
               {n.status === 'aguardando_qr' && (
                 <div className="row wrap" style={{ alignItems: 'flex-start' }}>
                   {n.qr ? <img className="qr" src={n.qr} alt="QR Code para conectar o WhatsApp" /> : <div className="qr empty">Gerando…</div>}
@@ -453,18 +509,22 @@ function WhatsApp() {
       </div>
       <form
         className="row"
-        style={{ marginTop: 12, maxWidth: 460 }}
+        style={{ marginTop: 12, maxWidth: 640 }}
         onSubmit={(e) => {
           e.preventDefault();
           const p = pipelines[0];
           const st = p && db.stages.filter((s) => s.pipelineId === p.id && s.kind === 'aberta').sort((a, b) => a.order - b.order)[0];
           if (!label.trim() || !p || !st) return;
-          addWaNumber(label.trim(), p.id, st.id, null);
+          addWaNumber(label.trim(), p.id, st.id, null, provider);
           setLabel('');
-          toast('Número adicionado. Clique em Conectar para ler o QR Code.');
+          toast(provider === 'meta' ? 'Número adicionado. Informe o Phone Number ID e clique em Conectar.' : 'Número adicionado. Clique em Conectar para ler o QR Code.');
         }}
       >
         <input className="input" placeholder="Nome do número (ex.: Vendas, Assistência)" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <select className="input" style={{ width: 'auto' }} value={provider} onChange={(e) => setProvider(e.target.value as 'meta' | 'evolution')} aria-label="Tipo de conexão">
+          <option value="meta">API oficial (Meta)</option>
+          <option value="evolution">QR Code (servidor próprio)</option>
+        </select>
         <button className="btn primary" type="submit">
           <Plus size={14} /> Número
         </button>

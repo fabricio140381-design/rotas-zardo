@@ -1,0 +1,14 @@
+# Netlify: site do CRM + funções da API oficial do WhatsApp.
+# Variáveis de ambiente necessárias (Site configuration → Environment variables):
+#   FIREBASE_SERVICE_ACCOUNT  conteúdo do JSON da conta de serviço do Firebase
+#   META_TOKEN                token de acesso da API do WhatsApp (Meta)
+#   META_APP_SECRET           chave secreta do app na Meta (confere os webhooks)
+#   META_VERIFY_TOKEN         texto qualquer, o mesmo cadastrado no webhook da Meta
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]

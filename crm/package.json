@@ -9,10 +9,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "dev:emulador": "vite --mode emulator",
-    "build:emulador": "tsc -b && vite build --mode emulator --outDir dist-emulador"
+    "build:emulador": "tsc -b && vite build --mode emulator --outDir dist-emulador",
+    "build:demo": "tsc -b && vite build --mode demo --outDir dist-demo"
   },
   "dependencies": {
     "firebase": "13.4.0",
+    "firebase-admin": "14.5.1",
     "lucide-react": "1.82.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

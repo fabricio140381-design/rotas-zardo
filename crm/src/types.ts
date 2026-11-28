@@ -102,10 +102,14 @@ export interface StageEvent {
 // ---------- WhatsApp ----------
 export type WaStatus = 'desconectado' | 'aguardando_qr' | 'conectado';
 
-/** Um número de WhatsApp da empresa, conectado por QR Code (Evolution API). */
+/** Um número de WhatsApp da empresa. */
 export interface WaNumber {
   id: string;
   label: string;
+  /** meta = API oficial do WhatsApp; evolution = QR Code (servidor próprio) */
+  provider?: 'meta' | 'evolution';
+  /** API oficial: "Identificação do número de telefone" no painel da Meta */
+  phoneNumberId?: string;
   /** nome da instância na Evolution API */
   instance: string;
   phone: string;
@@ -136,6 +140,8 @@ export interface Conversation {
   lastMessageText: string;
   lastFrom: 'cliente' | 'empresa';
   unread: number;
+  /** número exatamente como o WhatsApp informou (usado para responder) */
+  waTo?: string;
 }
 
 export type MessageType = 'texto' | 'imagem' | 'audio' | 'video' | 'documento' | 'figurinha' | 'localizacao' | 'contato' | 'outro';

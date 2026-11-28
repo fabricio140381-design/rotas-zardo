@@ -270,13 +270,28 @@ export function listenMessages(conversationId: string, cb: (m: Message[]) => voi
 }
 
 /** Mensagem de saída: a ponte vê o status "pendente" e entrega pelo WhatsApp. */
-export async function createMessage(m: Message) {
+export async function createMessage(m: Message, viaOutbox: boolean) {
   const fs = fbDb();
   const b = writeBatch(fs);
   b.set(doc(fs, 'conversations', m.conversationId, 'messages', m.id), m);
-  // fila que a ponte do WhatsApp observa
-  b.set(doc(fs, 'outbox', m.id), { conversationId: m.conversationId, messageId: m.id, at: m.at });
+  // QR Code: fila que a ponte observa. API oficial: o CRM chama a função de envio.
+  if (viaOutbox) b.set(doc(fs, 'outbox', m.id), { conversationId: m.conversationId, messageId: m.id, at: m.at });
   await b.commit();
+}
+
+/** Chama uma função do Netlify com o login do usuário. */
+export async function callFunction<T>(name: string, body: object): Promise<T> {
+  const user = fbAuth().currentUser;
+  if (!user) throw new Error('Faça login novamente.');
+  const token = await user.getIdToken();
+  const res = await fetch(`/.netlify/functions/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Erro ${res.status} no servidor do CRM.`);
+  return data;
 }
 
 export async function patchDoc(coll: 'conversations' | 'waNumbers', id: string, patch: Record<string, unknown>) {

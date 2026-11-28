@@ -88,7 +88,7 @@ service cloud.firestore {
       // o gestor muda nome, funil, atendente padrão e pede conectar/desconectar
       allow update: if gestor()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['label', 'pipelineId', 'stageId', 'defaultOwnerId', 'command', 'updatedAt']);
+             .hasOnly(['label', 'pipelineId', 'stageId', 'defaultOwnerId', 'command', 'updatedAt', 'provider', 'phoneNumberId']);
     }
 
     function conv(cid) { return get(/databases/$(database)/documents/conversations/$(cid)).data; }

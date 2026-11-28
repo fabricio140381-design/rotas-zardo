@@ -187,6 +187,9 @@ function Chat({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
   const stage = deal && stageById(db, deal.stageId);
   const canWrite = user.role === 'gestor' || conv.ownerId === user.id || conv.ownerId === null;
   const quick = db.settings.quickReplies ?? [];
+  // API oficial: mensagem livre só até 24h depois da última mensagem do cliente
+  const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+  const outside24h = !!lastIn && Date.now() - new Date(lastIn.at).getTime() > 24 * 3_600_000;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
@@ -272,7 +275,15 @@ function Chat({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
       </div>
       {num && num.status !== 'conectado' && (
         <div className="alert warn" style={{ borderRadius: 0 }}>
-          <AlertTriangle size={14} /> O número {num.label} está desconectado. As mensagens serão enviadas quando ele voltar.
+          <AlertTriangle size={14} />
+          {num.provider === 'evolution'
+            ? `O número ${num.label} está desconectado. As mensagens serão enviadas quando ele voltar.`
+            : `O número ${num.label} está desligado. Conecte em Configurações → WhatsApp para enviar.`}
+        </div>
+      )}
+      {num?.provider !== 'evolution' && num?.status === 'conectado' && outside24h && (
+        <div className="alert warn" style={{ borderRadius: 0 }}>
+          <AlertTriangle size={14} /> Passaram mais de 24h desde a última mensagem do cliente. Pela regra do WhatsApp, só dá para responder depois que ele escrever de novo (ou com um modelo aprovado pela Meta).
         </div>
       )}
       {canWrite ? (

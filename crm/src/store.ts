@@ -511,7 +511,11 @@ export function sendMessage(conversationId: string, text: string, userId: string
   };
   const patch: Partial<Conversation> = { lastMessageAt: at, lastMessageText: msg.text, lastFrom: 'empresa', unread: 0 };
   if (MODE === 'nuvem') {
-    cloud.createMessage(msg).catch(cloudError);
+    const meta = db.waNumbers.find((n) => n.id === conv.numberId)?.provider === 'meta';
+    cloud
+      .createMessage(msg, !meta)
+      .then(() => (meta ? cloud.callFunction('whatsapp-send', { conversationId, messageId: msg.id }) : null))
+      .catch((e: unknown) => setSession({ error: e instanceof Error ? e.message : 'Não foi possível enviar.' }));
     patchConversation(conversationId, patch);
   } else {
     commit({ ...db, messages: [...db.messages, msg], conversations: db.conversations.map((c) => (c.id === conversationId ? { ...c, ...patch } : c)) });
@@ -559,11 +563,13 @@ function patchWaNumber(id: string, patch: Partial<WaNumber>) {
   if (MODE === 'nuvem') cloud.patchDoc('waNumbers', id, full).catch(cloudError);
 }
 
-export function addWaNumber(label: string, pipelineId: string, stageId: string, defaultOwnerId: string | null): WaNumber {
+export function addWaNumber(label: string, pipelineId: string, stageId: string, defaultOwnerId: string | null, provider: 'meta' | 'evolution' = 'meta'): WaNumber {
   const slug = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'numero';
   const n: WaNumber = {
     id: uid(),
     label,
+    provider,
+    phoneNumberId: '',
     instance: `zardo-${slug}-${uid().slice(0, 4)}`,
     phone: '',
     status: 'desconectado',
@@ -579,7 +585,7 @@ export function addWaNumber(label: string, pipelineId: string, stageId: string, 
   return n;
 }
 
-export function updateWaNumber(id: string, patch: Partial<Pick<WaNumber, 'label' | 'pipelineId' | 'stageId' | 'defaultOwnerId'>>) {
+export function updateWaNumber(id: string, patch: Partial<Pick<WaNumber, 'label' | 'pipelineId' | 'stageId' | 'defaultOwnerId' | 'phoneNumberId'>>) {
   patchWaNumber(id, patch);
 }
 
@@ -593,7 +599,28 @@ export function connectWaNumber(id: string) {
   }, 6000);
 }
 
+/** API oficial: confere o Phone Number ID com a Meta (pela função do Netlify). */
+export async function verifyWaNumber(id: string): Promise<string | null> {
+  const n = db.waNumbers.find((x) => x.id === id);
+  if (!n?.phoneNumberId) return 'Informe o Phone Number ID.';
+  if (MODE === 'local') {
+    patchWaNumber(id, { status: 'conectado', phone: n.phone || '5551999990009' });
+    return null;
+  }
+  try {
+    const r = await cloud.callFunction<{ ok: boolean; error?: string }>('whatsapp-verify', { numberId: id });
+    return r.ok ? null : r.error ?? 'Não foi possível conectar.';
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Não foi possível conectar.';
+  }
+}
+
 export function disconnectWaNumber(id: string) {
+  const n = db.waNumbers.find((x) => x.id === id);
+  if (MODE === 'nuvem' && n?.provider === 'meta') {
+    cloud.callFunction('whatsapp-verify', { numberId: id, action: 'desligar' }).catch(cloudError);
+    return;
+  }
   if (MODE === 'nuvem') return patchWaNumber(id, { command: 'desconectar' });
   patchWaNumber(id, { status: 'desconectado', qr: null });
 }
